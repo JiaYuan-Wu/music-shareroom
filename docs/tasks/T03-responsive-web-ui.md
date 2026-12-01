@@ -1,8 +1,8 @@
----
+﻿---
 task_id: T03
 title: 响应式前端播放器与点歌歌单交互界面
 wave: 2
-status: WAITING
+status: READY
 branch: feat/T03-responsive-web-ui
 ---
 
@@ -66,3 +66,4 @@ branch: feat/T03-responsive-web-ui
 }
 ```
 <!-- HANDOVER-END -->
+

@@ -1,0 +1,84 @@
+export interface Track {
+  mid: string;          // QQ音乐歌曲 songmid（或唯一标识）
+  id?: number;          // 数字 songid（可选）
+  title: string;        // 歌名
+  artist: string;       // 歌手（多个以 " / " 拼接）
+  album?: string;       // 专辑名
+  coverUrl?: string;    // 封面图 URL
+  durationSec: number;  // 时长（秒），未知时为 0
+  source: 'qq' | 'mock';
+}
+
+export interface QueueItem {
+  queueId: string;      // 队列项唯一 ID（UUID/nanoid）
+  track: Track;
+  addedBy: string;      // 点歌人昵称
+  addedAt: number;      // Unix ms
+}
+
+export interface PlaybackState {
+  status: 'playing' | 'paused' | 'idle';
+  currentItem: QueueItem | null;
+  playUrl: string | null;       // 当前可播放音频直链（或后端代理路径）
+  positionSec: number;          // 上次状态变更时的基准播放位置（秒）
+  updatedAt: number;            // 基准时间戳（服务端 Date.now() ms）
+}
+
+export interface RoomMember {
+  clientId: string;
+  nickname: string;
+  joinedAt: number;
+}
+
+export interface RoomSnapshot {
+  roomId: string;               // 默认主房间为 "main"
+  playback: PlaybackState;
+  queue: QueueItem[];
+  members: RoomMember[];
+  serverTime: number;           // 服务端当前时间 Date.now()，用于客户端时钟对齐
+}
+
+export interface PlaylistSummary {
+  id: string;                   // 歌单 disstid / dirid
+  title: string;
+  coverUrl?: string;
+  songCount: number;
+}
+
+export interface QQAuthStatus {
+  authenticated: boolean;
+  uin?: string;                 // 脱敏或展示用 QQ 号
+  nickname?: string;
+  authMode?: 'qrcode' | 'cookie' | 'mock';
+  expiresHint?: string;
+}
+
+export type ErrorCode =
+  | 'ERR_ROOM_NOT_FOUND'
+  | 'ERR_SONG_UNAVAILABLE'
+  | 'ERR_QQ_AUTH_EXPIRED'
+  | 'ERR_QQ_AUTH_REQUIRED'
+  | 'ERR_INVALID_PAYLOAD'
+  | 'ERR_UPSTREAM_FAILED';
+
+export type ApiResponse<T> =
+  | { ok: true; data: T }
+  | { ok: false; error: { code: ErrorCode; message: string } };
+
+export type WsServerMessage =
+  | { type: 'ROOM_SNAPSHOT'; payload: RoomSnapshot }
+  | { type: 'PLAYBACK_SYNC'; payload: { playback: PlaybackState; serverTime: number } }
+  | { type: 'QUEUE_UPDATED'; payload: { queue: QueueItem[] } }
+  | { type: 'MEMBERS_UPDATED'; payload: { members: RoomMember[] } }
+  | { type: 'ERROR'; payload: { code: ErrorCode; message: string } }
+  | { type: 'PONG'; payload: { clientTime: number; serverTime: number } };
+
+export type WsClientMessage =
+  | { type: 'PING'; payload: { clientTime: number } }
+  | { type: 'ENQUEUE'; payload: { track: Track; playNext?: boolean } }
+  | { type: 'PLAY' }
+  | { type: 'PAUSE' }
+  | { type: 'SEEK'; payload: { positionSec: number } }
+  | { type: 'NEXT' }
+  | { type: 'TRACK_ENDED'; payload: { queueId: string } }
+  | { type: 'REMOVE_QUEUE_ITEM'; payload: { queueId: string } };

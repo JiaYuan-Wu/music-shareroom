@@ -19,7 +19,7 @@
 <!-- MAP-TABLE-START -->
 | 归档日期 | 任务号 | 核心模块与交付文件 | 对外暴露接口 / 能力摘要 |
 | :--- | :--- | :--- | :--- |
-| - | - | （暂无业务模块，等待首个任务合并后自动追加） | - |
+| 2026-12-01 | `T01` | `package.json, package-lock.json, tsconfig.json, vitest.config.ts, src/shared/types.ts, src/server/app.ts, src/server/index.ts, src/server/roomManager.ts, src/server/wsHub.ts, tests/roomManager.test.ts` | createApp(options?), RoomManager, normalizeRoomId, attachWsHub(server, roomManager), and frozen types in src/shared/types.ts |
 <!-- MAP-TABLE-END -->
 
 ## 三、关键约定

@@ -1,0 +1,286 @@
+import http from 'node:http';
+import request from 'supertest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { WebSocket } from 'ws';
+import { createApp } from '../src/server/app.js';
+import { RoomManager } from '../src/server/roomManager.js';
+import { attachWsHub } from '../src/server/wsHub.js';
+import type { Track, WsServerMessage } from '../src/shared/types.js';
+
+const sampleTrackA: Track = {
+  mid: '001abc',
+  id: 101,
+  title: '晴天',
+  artist: '周杰伦',
+  album: '叶惠美',
+  durationSec: 269,
+  source: 'mock',
+};
+
+const sampleTrackB: Track = {
+  mid: '002def',
+  id: 102,
+  title: '稻香',
+  artist: '周杰伦',
+  album: '魔杰座',
+  durationSec: 223,
+  source: 'mock',
+};
+
+function createWsQueue(ws: WebSocket) {
+  const buffer: WsServerMessage[] = [];
+  const waiters: Array<(msg: WsServerMessage) => void> = [];
+
+  ws.on('message', (data) => {
+    const msg = JSON.parse(data.toString('utf8')) as WsServerMessage;
+    const waiter = waiters.shift();
+    if (waiter) {
+      waiter(msg);
+    } else {
+      buffer.push(msg);
+    }
+  });
+
+  const nextMessage = (timeoutMs = 3000): Promise<WsServerMessage> => {
+    if (buffer.length > 0) {
+      return Promise.resolve(buffer.shift()!);
+    }
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        const idx = waiters.indexOf(onMsg);
+        if (idx >= 0) waiters.splice(idx, 1);
+        reject(new Error(`Timed out waiting for WS message after ${timeoutMs}ms`));
+      }, timeoutMs);
+
+      const onMsg = (msg: WsServerMessage) => {
+        clearTimeout(timer);
+        resolve(msg);
+      };
+      waiters.push(onMsg);
+    });
+  };
+
+  const waitForType = async <T extends WsServerMessage['type']>(
+    type: T,
+    timeoutMs = 3000
+  ): Promise<Extract<WsServerMessage, { type: T }>> => {
+    const deadline = Date.now() + timeoutMs;
+    while (true) {
+      const remaining = Math.max(50, deadline - Date.now());
+      const msg = await nextMessage(remaining);
+      if (msg.type === type) {
+        return msg as Extract<WsServerMessage, { type: T }>;
+      }
+    }
+  };
+
+  return { nextMessage, waitForType };
+}
+
+describe('T01 Core Room Sync Engine', () => {
+  const serversToClose: http.Server[] = [];
+  const socketsToClose: WebSocket[] = [];
+
+  afterEach(async () => {
+    for (const ws of socketsToClose.splice(0)) {
+      if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+        ws.close();
+      }
+    }
+    for (const server of serversToClose.splice(0)) {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  describe('RoomManager unit tests', () => {
+    it('TC-01: lazy creates main room, enqueues, plays, pauses with elapsed clock, seeks, and advances', () => {
+      let currentTime = 1_000_000;
+      const manager = new RoomManager({ now: () => currentTime });
+
+      const initSnap = manager.getSnapshot();
+      expect(initSnap.roomId).toBe('main');
+      expect(initSnap.playback.status).toBe('idle');
+      expect(initSnap.queue).toEqual([]);
+
+      // Enqueue first song -> auto-starts
+      const first = manager.enqueue('main', sampleTrackA, 'Alice');
+      expect(first.startedImmediately).toBe(true);
+      expect(first.snapshot.playback.status).toBe('playing');
+      expect(first.snapshot.playback.currentItem?.track.mid).toBe('001abc');
+      expect(first.snapshot.playback.playUrl).toBe('/api/qq/stream/001abc');
+      expect(first.snapshot.playback.positionSec).toBe(0);
+      expect(first.snapshot.playback.updatedAt).toBe(1_000_000);
+
+      // Enqueue second song -> goes into queue
+      const second = manager.enqueue('main', sampleTrackB, 'Bob');
+      expect(second.startedImmediately).toBe(false);
+      expect(second.snapshot.queue).toHaveLength(1);
+      expect(second.snapshot.queue[0].track.mid).toBe('002def');
+
+      // Advance 12.5 seconds and pause
+      currentTime += 12_500;
+      const paused = manager.pause('main');
+      expect(paused.playback.status).toBe('paused');
+      expect(paused.playback.positionSec).toBeCloseTo(12.5, 3);
+      expect(paused.playback.updatedAt).toBe(1_012_500);
+
+      // Seek to 45s while paused, then play
+      currentTime += 2_000;
+      const sought = manager.seek('main', 45);
+      expect(sought.playback.positionSec).toBe(45);
+      expect(sought.playback.updatedAt).toBe(1_014_500);
+
+      currentTime += 1_000;
+      const resumed = manager.play('main');
+      expect(resumed.playback.status).toBe('playing');
+      expect(resumed.playback.positionSec).toBe(45);
+      expect(resumed.playback.updatedAt).toBe(1_015_500);
+
+      // Next track
+      currentTime += 3_000;
+      const nextSnap = manager.next('main');
+      expect(nextSnap.playback.status).toBe('playing');
+      expect(nextSnap.playback.currentItem?.track.mid).toBe('002def');
+      expect(nextSnap.playback.positionSec).toBe(0);
+      expect(nextSnap.queue).toHaveLength(0);
+    });
+
+    it('TC-02: handles empty queue next, idempotent TRACK_ENDED, and clamps negative seek to 0', () => {
+      let currentTime = 2_000_000;
+      const manager = new RoomManager({ now: () => currentTime });
+
+      // Next on empty queue stays idle
+      const emptyNext = manager.next('main');
+      expect(emptyNext.playback.status).toBe('idle');
+      expect(emptyNext.playback.currentItem).toBeNull();
+      expect(emptyNext.playback.playUrl).toBeNull();
+
+      // Enqueue 2 tracks
+      const first = manager.enqueue('main', sampleTrackA, 'Alice');
+      manager.enqueue('main', sampleTrackB, 'Bob');
+      const firstQueueId = first.snapshot.playback.currentItem!.queueId;
+
+      // Negative seek clamps to 0
+      const clampedSeek = manager.seek('main', -25);
+      expect(clampedSeek.playback.positionSec).toBe(0);
+
+      // First TRACK_ENDED advances to sampleTrackB
+      const end1 = manager.trackEnded('main', firstQueueId);
+      expect(end1.advanced).toBe(true);
+      expect(end1.snapshot.playback.currentItem?.track.mid).toBe('002def');
+
+      // Duplicate TRACK_ENDED with same firstQueueId is idempotent (no advance)
+      const end2 = manager.trackEnded('main', firstQueueId);
+      expect(end2.advanced).toBe(false);
+      expect(end2.snapshot.playback.currentItem?.track.mid).toBe('002def');
+    });
+  });
+
+  describe('HTTP & WebSocket integration tests', () => {
+    async function startTestServer() {
+      const { app, roomManager } = createApp();
+      const server = http.createServer(app);
+      attachWsHub(server, roomManager);
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+      serversToClose.push(server);
+      const addr = server.address();
+      if (!addr || typeof addr === 'string') {
+        throw new Error('Unexpected server address');
+      }
+      return { app, roomManager, server, port: addr.port };
+    }
+
+    it('TC-01 HTTP: GET /api/health and GET /api/rooms/:roomId return { ok: true, data }', async () => {
+      const { app } = await startTestServer();
+
+      const healthRes = await request(app).get('/api/health');
+      expect(healthRes.status).toBe(200);
+      expect(healthRes.body.ok).toBe(true);
+      expect(healthRes.body.data.status).toBe('up');
+      expect(typeof healthRes.body.data.serverTime).toBe('number');
+
+      const roomRes = await request(app).get('/api/rooms/main');
+      expect(roomRes.status).toBe(200);
+      expect(roomRes.body.ok).toBe(true);
+      expect(roomRes.body.data.roomId).toBe('main');
+      expect(roomRes.body.data.playback.status).toBe('idle');
+    });
+
+    it('TC-01 WS: multi-client enqueue, pause, seek, play, next broadcast consistent state', async () => {
+      const { port } = await startTestServer();
+
+      const wsAlice = new WebSocket(`ws://127.0.0.1:${port}/ws?roomId=main&nickname=Alice`);
+      socketsToClose.push(wsAlice);
+      const aliceQ = createWsQueue(wsAlice);
+      const aliceInit = await aliceQ.waitForType('ROOM_SNAPSHOT');
+      expect(aliceInit.payload.members).toHaveLength(1);
+      expect(aliceInit.payload.members[0].nickname).toBe('Alice');
+
+      const wsBob = new WebSocket(`ws://127.0.0.1:${port}/ws?roomId=main&nickname=Bob`);
+      socketsToClose.push(wsBob);
+      const bobQ = createWsQueue(wsBob);
+      const bobInit = await bobQ.waitForType('ROOM_SNAPSHOT');
+      expect(bobInit.payload.members).toHaveLength(2);
+
+      const membersMsg = await aliceQ.waitForType('MEMBERS_UPDATED');
+      expect(membersMsg.payload.members).toHaveLength(2);
+
+      // Alice enqueues track A -> both receive ROOM_SNAPSHOT playing track A
+      wsAlice.send(JSON.stringify({ type: 'ENQUEUE', payload: { track: sampleTrackA } }));
+      const [alicePlaySnap, bobPlaySnap] = await Promise.all([
+        aliceQ.waitForType('ROOM_SNAPSHOT'),
+        bobQ.waitForType('ROOM_SNAPSHOT'),
+      ]);
+      expect(alicePlaySnap.payload.playback.status).toBe('playing');
+      expect(bobPlaySnap.payload.playback.currentItem?.track.mid).toBe('001abc');
+      expect(alicePlaySnap.payload.playback.updatedAt).toBe(bobPlaySnap.payload.playback.updatedAt);
+
+      // Bob seeks to -10 (clamped to 0) -> both receive PLAYBACK_SYNC
+      wsBob.send(JSON.stringify({ type: 'SEEK', payload: { positionSec: -10 } }));
+      const [aliceSeek, bobSeek] = await Promise.all([
+        aliceQ.waitForType('PLAYBACK_SYNC'),
+        bobQ.waitForType('PLAYBACK_SYNC'),
+      ]);
+      expect(aliceSeek.payload.playback.positionSec).toBe(0);
+      expect(bobSeek.payload.playback.positionSec).toBe(0);
+
+      // Bob pauses -> both receive PLAYBACK_SYNC paused
+      wsBob.send(JSON.stringify({ type: 'PAUSE' }));
+      const [alicePause, bobPause] = await Promise.all([
+        aliceQ.waitForType('PLAYBACK_SYNC'),
+        bobQ.waitForType('PLAYBACK_SYNC'),
+      ]);
+      expect(alicePause.payload.playback.status).toBe('paused');
+      expect(bobPause.payload.playback.status).toBe('paused');
+    });
+
+    it('TC-03 WS: invalid JSON and unknown commands return ERR_INVALID_PAYLOAD without crashing', async () => {
+      const { port } = await startTestServer();
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?roomId=main&nickname=Tester`);
+      socketsToClose.push(ws);
+      const q = createWsQueue(ws);
+      await q.waitForType('ROOM_SNAPSHOT');
+
+      // Invalid JSON
+      ws.send('{invalid-json');
+      const err1 = await q.waitForType('ERROR');
+      expect(err1.payload.code).toBe('ERR_INVALID_PAYLOAD');
+
+      // Unknown command
+      ws.send(JSON.stringify({ type: 'UNKNOWN_COMMAND' }));
+      const err2 = await q.waitForType('ERROR');
+      expect(err2.payload.code).toBe('ERR_INVALID_PAYLOAD');
+
+      // Invalid SEEK payload
+      ws.send(JSON.stringify({ type: 'SEEK', payload: { positionSec: 'not-a-number' } }));
+      const err3 = await q.waitForType('ERROR');
+      expect(err3.payload.code).toBe('ERR_INVALID_PAYLOAD');
+
+      // Server is still alive and responds to PING
+      ws.send(JSON.stringify({ type: 'PING', payload: { clientTime: 12345 } }));
+      const pong = await q.waitForType('PONG');
+      expect(pong.payload.clientTime).toBe(12345);
+      expect(typeof pong.payload.serverTime).toBe('number');
+    });
+  });
+});

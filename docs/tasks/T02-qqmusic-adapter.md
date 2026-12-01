@@ -1,8 +1,8 @@
----
+﻿---
 task_id: T02
 title: QQ音乐接口适配层（搜索/扫码Cookie登录/歌单/流代理）
 wave: 2
-status: WAITING
+status: READY
 branch: feat/T02-qqmusic-adapter
 ---
 
@@ -59,3 +59,4 @@ branch: feat/T02-qqmusic-adapter
 }
 ```
 <!-- HANDOVER-END -->
+

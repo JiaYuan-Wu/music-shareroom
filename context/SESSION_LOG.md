@@ -2,6 +2,12 @@
 
 > 按时间倒序记录。每次有效开发、排障或 `collect` 归档收尾时追加一条，确保任何新打开的 Agent 都能快速回溯脉络。
 
+## 2026-12-01 10:07 | Agent: Sub-Agent (T01) | 归档 后端工程骨架与房间 WebSocket 同步引擎
+- **改动摘要**：交付文件 `package.json, package-lock.json, tsconfig.json, vitest.config.ts, src/shared/types.ts, src/server/app.ts, src/server/index.ts, src/server/roomManager.ts, src/server/wsHub.ts, tests/roomManager.test.ts`；对外接口：createApp(options?), RoomManager, normalizeRoomId, attachWsHub(server, roomManager), and frozen types in src/shared/types.ts
+- **交接与坑点备注**：createApp(options?) supports optional extraRouter and registerRoutes(app, roomManager) for T04 mounting. Note that .gitignore does not yet ignore node_modules/ (kept untouched per T01 whitelist).
+- **验证结果**：门禁 3 白名单与门禁 4 erify_cmd 实测通过，已 Squash 合并至 `main`。
+- **遗留 / 下一步**：Run orchestrate.ps1 collect T01 on main to verify and merge feat/T01-core-room-sync, then unlock downstream wave tasks.
+
 ## 2026-12-01 | 完成需求对齐、契约冻结与 T01~T04 任务拆解
 - **改动摘要**：绑定 `origin` 远端；写入 `docs/01_INTENT.md` 与 `docs/02_SPEC.md`（冻结数据模型、REST API、WS 协议与错误码）；拆解 `docs/tasks/T01~T04` 并更新 `context/ENV.md`（记录 `npm.cmd`/`npx.cmd`）。
 - **验证结果**：任务卡 `whitelist` 零重叠，`T01` 处于 `READY` 待派发。

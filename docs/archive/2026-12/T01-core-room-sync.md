@@ -2,7 +2,7 @@
 task_id: T01
 title: 后端工程骨架与房间 WebSocket 同步引擎
 wave: 1
-status: READY
+status: ARCHIVED
 branch: feat/T01-core-room-sync
 ---
 
@@ -50,14 +50,25 @@ branch: feat/T01-core-room-sync
 <!-- HANDOVER-START -->
 ```json
 {
-  "status": "PENDING",
-  "mve_passed": false,
-  "delivered_files": [],
-  "public_interface": "",
-  "mve_evidence": "",
+  "status": "READY_FOR_MERGE",
+  "mve_passed": true,
+  "delivered_files": [
+    "package.json",
+    "package-lock.json",
+    "tsconfig.json",
+    "vitest.config.ts",
+    "src/shared/types.ts",
+    "src/server/app.ts",
+    "src/server/index.ts",
+    "src/server/roomManager.ts",
+    "src/server/wsHub.ts",
+    "tests/roomManager.test.ts"
+  ],
+  "public_interface": "createApp(options?), RoomManager, normalizeRoomId, attachWsHub(server, roomManager), and frozen types in src/shared/types.ts",
+  "mve_evidence": "npm.cmd install succeeded; npx.cmd tsc --noEmit exited 0; npx.cmd vitest run tests/roomManager.test.ts passed (5/5 tests: TC-01, TC-02, TC-03, HTTP /api/health & /api/rooms/:roomId, WS multi-client sync & error handling).",
   "blockers": "",
-  "next_action": "",
-  "context_notes": ""
+  "next_action": "Run orchestrate.ps1 collect T01 on main to verify and merge feat/T01-core-room-sync, then unlock downstream wave tasks.",
+  "context_notes": "createApp(options?) supports optional extraRouter and registerRoutes(app, roomManager) for T04 mounting. Note that .gitignore does not yet ignore node_modules/ (kept untouched per T01 whitelist)."
 }
 ```
 <!-- HANDOVER-END -->
