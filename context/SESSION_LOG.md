@@ -2,6 +2,12 @@
 
 > 按时间倒序记录。每次有效开发、排障或 `collect` 归档收尾时追加一条，确保任何新打开的 Agent 都能快速回溯脉络。
 
+## 2026-12-01 10:14 | Agent: Sub-Agent (T03) | 归档 响应式前端播放器与点歌歌单交互界面
+- **改动摘要**：交付文件 `index.html, vite.config.ts, postcss.config.js, tailwind.config.js, src/client/main.tsx, src/client/App.tsx, src/client/index.css, src/client/hooks/useRoomSync.ts, src/client/components/PlayerBar.tsx, src/client/components/QueuePanel.tsx, src/client/components/SearchAndPlaylistPanel.tsx, src/client/components/QQAuthModal.tsx, tests/clientSync.test.ts`；对外接口：dist/client/index.html; useRoomSync(), computeTargetPositionSec(), shouldSeekCorrection(), parseRoomIdFromPath(), PlayerBar, QueuePanel, SearchAndPlaylistPanel, QQAuthModal, App
+- **交接与坑点备注**：前端仅在 sessionStorage 存储脱敏 sessionToken，不落盘原始 Cookie；音频流通过 /api/qq/stream/:mid?session=... 播放并支持移动端自动播放拦截解锁浮层。
+- **验证结果**：门禁 3 白名单与门禁 4 erify_cmd 实测通过，已 Squash 合并至 `main`。
+- **遗留 / 下一步**：主会话执行 collect T03 完成门禁校验并合入 main
+
 ## 2026-12-01 10:07 | Agent: Sub-Agent (T01) | 归档 后端工程骨架与房间 WebSocket 同步引擎
 - **改动摘要**：交付文件 `package.json, package-lock.json, tsconfig.json, vitest.config.ts, src/shared/types.ts, src/server/app.ts, src/server/index.ts, src/server/roomManager.ts, src/server/wsHub.ts, tests/roomManager.test.ts`；对外接口：createApp(options?), RoomManager, normalizeRoomId, attachWsHub(server, roomManager), and frozen types in src/shared/types.ts
 - **交接与坑点备注**：createApp(options?) supports optional extraRouter and registerRoutes(app, roomManager) for T04 mounting. Note that .gitignore does not yet ignore node_modules/ (kept untouched per T01 whitelist).

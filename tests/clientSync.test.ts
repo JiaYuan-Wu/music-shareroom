@@ -1,0 +1,112 @@
+import { describe, expect, it } from 'vitest';
+import type { PlaybackState, QueueItem } from '../src/shared/types';
+import {
+  computeTargetPositionSec,
+  parseRoomIdFromPath,
+  shouldSeekCorrection,
+} from '../src/client/hooks/useRoomSync';
+
+function makeQueueItem(durationSec: number): QueueItem {
+  return {
+    queueId: 'q-1',
+    addedBy: 'Tester',
+    addedAt: 1000,
+    track: {
+      mid: 'mid-001',
+      title: 'Test Song',
+      artist: 'Test Artist',
+      durationSec,
+      source: 'mock',
+    },
+  };
+}
+
+describe('clientSync clock & seek helpers', () => {
+  it('TC-01: computes accurate target position in playing & paused states with serverTimeOffsetMs', () => {
+    const playingState: PlaybackState = {
+      status: 'playing',
+      currentItem: makeQueueItem(240),
+      playUrl: '/api/qq/stream/mid-001',
+      positionSec: 30,
+      updatedAt: 100_000,
+    };
+
+    // Client clock is 500ms behind server (serverTimeOffsetMs = +500)
+    // At nowMs = 104_500, estimated server now = 105_000 => elapsed = 5s => target = 35s
+    expect(computeTargetPositionSec(playingState, 500, 104_500)).toBeCloseTo(35, 3);
+
+    // Clamps to track durationSec when elapsed exceeds total duration
+    expect(computeTargetPositionSec(playingState, 0, 500_000)).toBe(240);
+
+    // Paused state stays at positionSec regardless of elapsed time
+    const pausedState: PlaybackState = {
+      ...playingState,
+      status: 'paused',
+      positionSec: 42.5,
+    };
+    expect(computeTargetPositionSec(pausedState, 500, 200_000)).toBe(42.5);
+  });
+
+  it('TC-02: safely returns 0 without NaN when idle, currentItem is null, or durationSec is 0', () => {
+    const idleState: PlaybackState = {
+      status: 'idle',
+      currentItem: null,
+      playUrl: null,
+      positionSec: 12,
+      updatedAt: 100_000,
+    };
+    expect(computeTargetPositionSec(idleState, 0, 105_000)).toBe(0);
+
+    const nullItemPlaying: PlaybackState = {
+      status: 'playing',
+      currentItem: null,
+      playUrl: null,
+      positionSec: 10,
+      updatedAt: 100_000,
+    };
+    expect(computeTargetPositionSec(nullItemPlaying, 200, 105_000)).toBe(0);
+
+    const zeroDurationPlaying: PlaybackState = {
+      status: 'playing',
+      currentItem: makeQueueItem(0),
+      playUrl: '/api/qq/stream/mid-001',
+      positionSec: 15,
+      updatedAt: 100_000,
+    };
+    const result = computeTargetPositionSec(zeroDurationPlaying, 100, 105_000);
+    expect(result).toBe(0);
+    expect(Number.isNaN(result)).toBe(false);
+
+    const nanFieldsState: PlaybackState = {
+      status: 'playing',
+      currentItem: makeQueueItem(Number.NaN),
+      playUrl: null,
+      positionSec: Number.NaN,
+      updatedAt: Number.NaN,
+    };
+    const nanResult = computeTargetPositionSec(nanFieldsState, Number.NaN, Number.NaN);
+    expect(nanResult).toBe(0);
+    expect(Number.isNaN(nanResult)).toBe(false);
+  });
+
+  it('TC-03: triggers seek correction only when drift exceeds threshold (2s)', () => {
+    // Within or equal to 2s threshold -> no seek
+    expect(shouldSeekCorrection(10.0, 11.5, 2)).toBe(false);
+    expect(shouldSeekCorrection(10.0, 12.0, 2)).toBe(false);
+    expect(shouldSeekCorrection(12.0, 10.0, 2)).toBe(false);
+
+    // Strictly greater than 2s -> trigger seek
+    expect(shouldSeekCorrection(10.0, 12.1, 2)).toBe(true);
+    expect(shouldSeekCorrection(15.5, 12.0, 2)).toBe(true);
+
+    // Non-finite inputs -> safe false
+    expect(shouldSeekCorrection(Number.NaN, 10, 2)).toBe(false);
+    expect(shouldSeekCorrection(10, Number.POSITIVE_INFINITY, 2)).toBe(false);
+  });
+
+  it('parses roomId from root and /room/:id paths', () => {
+    expect(parseRoomIdFromPath('/')).toBe('main');
+    expect(parseRoomIdFromPath('/room/jazz-lounge')).toBe('jazz-lounge');
+    expect(parseRoomIdFromPath('/room/%E5%A4%9C%E6%9B%B2/')).toBe('夜曲');
+  });
+});

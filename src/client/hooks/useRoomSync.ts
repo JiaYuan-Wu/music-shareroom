@@ -1,0 +1,332 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type {
+  ErrorCode,
+  PlaybackState,
+  QueueItem,
+  RoomMember,
+  Track,
+  WsClientMessage,
+  WsServerMessage,
+} from '../../shared/types';
+
+export type ConnectionStatus = 'connecting' | 'connected' | 'reconnecting' | 'disconnected';
+
+export interface RoomError {
+  code: ErrorCode;
+  message: string;
+}
+
+const DEFAULT_IDLE_PLAYBACK: PlaybackState = {
+  status: 'idle',
+  currentItem: null,
+  playUrl: null,
+  positionSec: 0,
+  updatedAt: 0,
+};
+
+/**
+ * Parses roomId from browser pathname (`/` -> `main`, `/room/<id>` -> `<id>`).
+ */
+export function parseRoomIdFromPath(pathname: string): string {
+  const match = /^\/room\/([^/]+)\/?$/.exec(pathname.trim());
+  if (!match || !match[1]) {
+    return 'main';
+  }
+  try {
+    const decoded = decodeURIComponent(match[1]).trim();
+    return decoded || 'main';
+  } catch {
+    return 'main';
+  }
+}
+
+/**
+ * Computes the expected playback position (in seconds) at `nowMs` given
+ * the server's `PlaybackState` and estimated `serverTimeOffsetMs` (`serverTime - clientTime`).
+ */
+export function computeTargetPositionSec(
+  playback: PlaybackState,
+  serverTimeOffsetMs: number,
+  nowMs: number = Date.now(),
+): number {
+  if (playback.status === 'idle' || !playback.currentItem) {
+    return 0;
+  }
+
+  const durationSec = playback.currentItem.track.durationSec;
+  if (!Number.isFinite(durationSec) || durationSec <= 0) {
+    return 0;
+  }
+
+  const basePos = Number.isFinite(playback.positionSec) ? Math.max(0, playback.positionSec) : 0;
+
+  if (playback.status === 'paused') {
+    return Math.min(durationSec, basePos);
+  }
+
+  const safeOffsetMs = Number.isFinite(serverTimeOffsetMs) ? serverTimeOffsetMs : 0;
+  const safeNowMs = Number.isFinite(nowMs) ? nowMs : Date.now();
+  const safeUpdatedAt = Number.isFinite(playback.updatedAt) ? playback.updatedAt : safeNowMs + safeOffsetMs;
+
+  const estimatedServerNowMs = safeNowMs + safeOffsetMs;
+  const elapsedSec = Math.max(0, (estimatedServerNowMs - safeUpdatedAt) / 1000);
+  const targetSec = basePos + elapsedSec;
+
+  if (!Number.isFinite(targetSec)) {
+    return 0;
+  }
+
+  return Math.min(durationSec, Math.max(0, targetSec));
+}
+
+/**
+ * Determines whether the local audio element should seek to `targetSec`
+ * when its current position deviates beyond `thresholdSec`.
+ */
+export function shouldSeekCorrection(
+  currentAudioSec: number,
+  targetSec: number,
+  thresholdSec: number = 2,
+): boolean {
+  if (
+    !Number.isFinite(currentAudioSec) ||
+    !Number.isFinite(targetSec) ||
+    !Number.isFinite(thresholdSec)
+  ) {
+    return false;
+  }
+  return Math.abs(currentAudioSec - targetSec) > thresholdSec;
+}
+
+export interface UseRoomSyncOptions {
+  roomId: string;
+  nickname: string;
+}
+
+export interface UseRoomSyncResult {
+  roomId: string;
+  playback: PlaybackState;
+  queue: QueueItem[];
+  members: RoomMember[];
+  serverTimeOffsetMs: number;
+  connectionStatus: ConnectionStatus;
+  lastError: RoomError | null;
+  clearError: () => void;
+  enqueue: (track: Track, playNext?: boolean) => void;
+  play: () => void;
+  pause: () => void;
+  seek: (positionSec: number) => void;
+  next: () => void;
+  trackEnded: (queueId: string) => void;
+  removeQueueItem: (queueId: string) => void;
+}
+
+export function useRoomSync({ roomId, nickname }: UseRoomSyncOptions): UseRoomSyncResult {
+  const [playback, setPlayback] = useState<PlaybackState>(DEFAULT_IDLE_PLAYBACK);
+  const [queue, setQueue] = useState<QueueItem[]>([]);
+  const [members, setMembers] = useState<RoomMember[]>([]);
+  const [serverTimeOffsetMs, setServerTimeOffsetMs] = useState<number>(0);
+  const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('connecting');
+  const [lastError, setLastError] = useState<RoomError | null>(null);
+
+  const wsRef = useRef<WebSocket | null>(null);
+  const reconnectTimerRef = useRef<number | null>(null);
+  const pingTimerRef = useRef<number | null>(null);
+  const reconnectAttemptRef = useRef<number>(0);
+  const unmountedRef = useRef<boolean>(false);
+
+  const sendMessage = useCallback((msg: WsClientMessage) => {
+    const ws = wsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(msg));
+    }
+  }, []);
+
+  const clearError = useCallback(() => {
+    setLastError(null);
+  }, []);
+
+  useEffect(() => {
+    unmountedRef.current = false;
+
+    const clearTimers = () => {
+      if (reconnectTimerRef.current !== null) {
+        window.clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
+      }
+      if (pingTimerRef.current !== null) {
+        window.clearInterval(pingTimerRef.current);
+        pingTimerRef.current = null;
+      }
+    };
+
+    const connect = (isReconnect: boolean) => {
+      if (unmountedRef.current) return;
+
+      clearTimers();
+      setConnectionStatus(isReconnect ? 'reconnecting' : 'connecting');
+
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const url = `${protocol}//${window.location.host}/ws?roomId=${encodeURIComponent(
+        roomId || 'main',
+      )}&nickname=${encodeURIComponent(nickname || 'Guest')}`;
+
+      const ws = new WebSocket(url);
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        if (unmountedRef.current || wsRef.current !== ws) return;
+        reconnectAttemptRef.current = 0;
+        setConnectionStatus('connected');
+
+        const sendPing = () => {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: 'PING', payload: { clientTime: Date.now() } }));
+          }
+        };
+        sendPing();
+        pingTimerRef.current = window.setInterval(sendPing, 10000);
+      };
+
+      ws.onmessage = (event) => {
+        if (unmountedRef.current || wsRef.current !== ws) return;
+        let msg: WsServerMessage;
+        try {
+          msg = JSON.parse(String(event.data)) as WsServerMessage;
+        } catch {
+          return;
+        }
+
+        switch (msg.type) {
+          case 'ROOM_SNAPSHOT': {
+            const snap = msg.payload;
+            setPlayback(snap.playback);
+            setQueue(snap.queue);
+            setMembers(snap.members);
+            if (Number.isFinite(snap.serverTime)) {
+              setServerTimeOffsetMs(snap.serverTime - Date.now());
+            }
+            break;
+          }
+          case 'PLAYBACK_SYNC': {
+            setPlayback(msg.payload.playback);
+            if (Number.isFinite(msg.payload.serverTime)) {
+              setServerTimeOffsetMs(msg.payload.serverTime - Date.now());
+            }
+            break;
+          }
+          case 'QUEUE_UPDATED': {
+            setQueue(msg.payload.queue);
+            break;
+          }
+          case 'MEMBERS_UPDATED': {
+            setMembers(msg.payload.members);
+            break;
+          }
+          case 'PONG': {
+            const now = Date.now();
+            const rtt = Math.max(0, now - msg.payload.clientTime);
+            const estimatedServerNow = msg.payload.serverTime + rtt / 2;
+            setServerTimeOffsetMs(estimatedServerNow - now);
+            break;
+          }
+          case 'ERROR': {
+            setLastError(msg.payload);
+            break;
+          }
+        }
+      };
+
+      ws.onclose = () => {
+        if (pingTimerRef.current !== null) {
+          window.clearInterval(pingTimerRef.current);
+          pingTimerRef.current = null;
+        }
+        if (unmountedRef.current || wsRef.current !== ws) return;
+
+        setConnectionStatus('reconnecting');
+        const attempt = reconnectAttemptRef.current;
+        reconnectAttemptRef.current += 1;
+        const delayMs = Math.min(10000, 1000 * Math.pow(2, attempt));
+        reconnectTimerRef.current = window.setTimeout(() => {
+          connect(true);
+        }, delayMs);
+      };
+
+      ws.onerror = () => {
+        // onclose will trigger reconnect
+      };
+    };
+
+    connect(false);
+
+    return () => {
+      unmountedRef.current = true;
+      clearTimers();
+      if (wsRef.current) {
+        const closing = wsRef.current;
+        wsRef.current = null;
+        closing.close();
+      }
+      setConnectionStatus('disconnected');
+    };
+  }, [roomId, nickname]);
+
+  const enqueue = useCallback(
+    (track: Track, playNext?: boolean) => {
+      sendMessage({ type: 'ENQUEUE', payload: { track, playNext } });
+    },
+    [sendMessage],
+  );
+
+  const play = useCallback(() => {
+    sendMessage({ type: 'PLAY' });
+  }, [sendMessage]);
+
+  const pause = useCallback(() => {
+    sendMessage({ type: 'PAUSE' });
+  }, [sendMessage]);
+
+  const seek = useCallback(
+    (positionSec: number) => {
+      sendMessage({ type: 'SEEK', payload: { positionSec } });
+    },
+    [sendMessage],
+  );
+
+  const next = useCallback(() => {
+    sendMessage({ type: 'NEXT' });
+  }, [sendMessage]);
+
+  const trackEnded = useCallback(
+    (queueId: string) => {
+      sendMessage({ type: 'TRACK_ENDED', payload: { queueId } });
+    },
+    [sendMessage],
+  );
+
+  const removeQueueItem = useCallback(
+    (queueId: string) => {
+      sendMessage({ type: 'REMOVE_QUEUE_ITEM', payload: { queueId } });
+    },
+    [sendMessage],
+  );
+
+  return {
+    roomId,
+    playback,
+    queue,
+    members,
+    serverTimeOffsetMs,
+    connectionStatus,
+    lastError,
+    clearError,
+    enqueue,
+    play,
+    pause,
+    seek,
+    next,
+    trackEnded,
+    removeQueueItem,
+  };
+}

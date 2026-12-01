@@ -1,8 +1,8 @@
-﻿---
+---
 task_id: T03
 title: 响应式前端播放器与点歌歌单交互界面
 wave: 2
-status: READY
+status: ARCHIVED
 branch: feat/T03-responsive-web-ui
 ---
 
@@ -55,14 +55,28 @@ branch: feat/T03-responsive-web-ui
 <!-- HANDOVER-START -->
 ```json
 {
-  "status": "PENDING",
-  "mve_passed": false,
-  "delivered_files": [],
-  "public_interface": "",
-  "mve_evidence": "",
+  "status": "READY_FOR_MERGE",
+  "mve_passed": true,
+  "delivered_files": [
+    "index.html",
+    "vite.config.ts",
+    "postcss.config.js",
+    "tailwind.config.js",
+    "src/client/main.tsx",
+    "src/client/App.tsx",
+    "src/client/index.css",
+    "src/client/hooks/useRoomSync.ts",
+    "src/client/components/PlayerBar.tsx",
+    "src/client/components/QueuePanel.tsx",
+    "src/client/components/SearchAndPlaylistPanel.tsx",
+    "src/client/components/QQAuthModal.tsx",
+    "tests/clientSync.test.ts"
+  ],
+  "public_interface": "dist/client/index.html; useRoomSync(), computeTargetPositionSec(), shouldSeekCorrection(), parseRoomIdFromPath(), PlayerBar, QueuePanel, SearchAndPlaylistPanel, QQAuthModal, App",
+  "mve_evidence": "npx.cmd vitest run tests/clientSync.test.ts -> 1 passed (4 tests); npm.cmd run build:client -> dist/client/index.html (0.53 kB) + CSS/JS bundle built in 15.02s; npx.cmd tsc --noEmit exited 0",
   "blockers": "",
-  "next_action": "",
-  "context_notes": ""
+  "next_action": "主会话执行 collect T03 完成门禁校验并合入 main",
+  "context_notes": "前端仅在 sessionStorage 存储脱敏 sessionToken，不落盘原始 Cookie；音频流通过 /api/qq/stream/:mid?session=... 播放并支持移动端自动播放拦截解锁浮层。"
 }
 ```
 <!-- HANDOVER-END -->
