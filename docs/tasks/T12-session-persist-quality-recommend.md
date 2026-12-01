@@ -1,8 +1,8 @@
----
+﻿---
 task_id: T12
 title: 服务端会话持久化、音质切换与 QQ 推荐歌单接口
 wave: 2
-status: WAITING
+status: READY
 branch: feat/T12-session-persist-quality-recommend
 ---
 
@@ -65,3 +65,4 @@ branch: feat/T12-session-persist-quality-recommend
 }
 ```
 <!-- HANDOVER-END -->
+

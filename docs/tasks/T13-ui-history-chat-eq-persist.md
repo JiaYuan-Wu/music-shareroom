@@ -1,8 +1,8 @@
----
+﻿---
 task_id: T13
 title: 前端已播历史、音质音效、聊天弹幕、循环与持久化交互
 wave: 2
-status: WAITING
+status: READY
 branch: feat/T13-ui-history-chat-eq-persist
 ---
 
@@ -60,3 +60,4 @@ branch: feat/T13-ui-history-chat-eq-persist
 }
 ```
 <!-- HANDOVER-END -->
+

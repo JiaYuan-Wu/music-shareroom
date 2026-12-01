@@ -2,6 +2,12 @@
 
 > 按时间倒序记录。每次有效开发、排障或 `collect` 归档收尾时追加一条，确保任何新打开的 Agent 都能快速回溯脉络。
 
+## 2026-12-01 13:55 | Agent: Sub-Agent (T11) | 归档 房间状态机扩展（200首已播历史、循环模式、聊天弹幕、推荐续播钩子）
+- **改动摘要**：交付文件 `src/shared/types.ts, src/server/roomManager.ts, src/server/wsHub.ts, tests/roomManager.test.ts`；对外接口：PlayMode, AudioQuality, AudioEffectPreset, ChatMessage; RoomManager.requeueHistory/setPlayMode/setAutoRecommend/addChatMessage/setRecommendProvider/onSnapshot; WS SEND_CHAT/SET_PLAY_MODE/SET_AUTO_RECOMMEND/REQUEUE_HISTORY/CHAT_MESSAGE
+- **交接与坑点备注**：RoomManager emits snapshot updates via onSnapshot listener when async recommendProvider resolves, allowing wsHub to broadcast ROOM_SNAPSHOT without tight coupling.
+- **验证结果**：门禁 3 白名单与门禁 4 erify_cmd 实测通过，已 Squash 合并至 `main`。
+- **遗留 / 下一步**：Run orchestrate.ps1 collect T11
+
 ## 2026-12-01 11:22 | Agent: Sub-Agent (T10) | 归档 挂载网易云路由与双平台全量端到端回归测试
 - **改动摘要**：交付文件 `src/server/app.ts, src/server/wsHub.ts, src/server/roomManager.ts, tests/e2e.test.ts`；对外接口：CreateAppOptions.neteaseOptions?: NeteaseRouterOptions；app.use('/api/netease', createNeteaseRouter(options.neteaseOptions))；wsHub.isValidTrack 支持 source='netease'；RoomManager 默认 resolvePlayUrl 根据 track.source 路由至 /api/netease/stream/:mid 或 /api/qq/stream/:mid。
 - **交接与坑点备注**：1) src/server/netease/router.ts 导出的选项类型名为 NeteaseRouterOptions；2) worktree 初始缺少 @neteasecloudmusicapienhanced/api，已按 package-lock.json 补齐依赖（未改动 package.json/package-lock.json）；3) wsHub.ts isValidTrack 与 roomManager.ts 默认 resolvePlayUrl 已补充对 source='netease' 的支持。

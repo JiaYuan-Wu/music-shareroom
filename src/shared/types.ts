@@ -24,6 +24,18 @@ export interface PlaybackState {
   updatedAt: number;            // 基准时间戳（服务端 Date.now() ms）
 }
 
+export type PlayMode = 'sequence' | 'single_loop';
+export type AudioQuality = 'standard' | 'hq' | 'sq';
+export type AudioEffectPreset = 'flat' | 'bass' | 'vocal' | 'pop' | 'live';
+
+export interface ChatMessage {
+  id: string;
+  clientId: string;
+  nickname: string;
+  text: string;
+  sentAt: number;
+}
+
 export interface RoomMember {
   clientId: string;
   nickname: string;
@@ -34,6 +46,10 @@ export interface RoomSnapshot {
   roomId: string;               // 默认主房间为 "main"
   playback: PlaybackState;
   queue: QueueItem[];
+  history: QueueItem[];
+  playMode: PlayMode;
+  autoRecommend: boolean;
+  chatMessages: ChatMessage[];
   members: RoomMember[];
   serverTime: number;           // 服务端当前时间 Date.now()，用于客户端时钟对齐
 }
@@ -81,6 +97,7 @@ export type WsServerMessage =
   | { type: 'PLAYBACK_SYNC'; payload: { playback: PlaybackState; serverTime: number } }
   | { type: 'QUEUE_UPDATED'; payload: { queue: QueueItem[] } }
   | { type: 'MEMBERS_UPDATED'; payload: { members: RoomMember[] } }
+  | { type: 'CHAT_MESSAGE'; payload: ChatMessage }
   | { type: 'ERROR'; payload: { code: ErrorCode; message: string } }
   | { type: 'PONG'; payload: { clientTime: number; serverTime: number } };
 
@@ -92,4 +109,8 @@ export type WsClientMessage =
   | { type: 'SEEK'; payload: { positionSec: number } }
   | { type: 'NEXT' }
   | { type: 'TRACK_ENDED'; payload: { queueId: string } }
-  | { type: 'REMOVE_QUEUE_ITEM'; payload: { queueId: string } };
+  | { type: 'REMOVE_QUEUE_ITEM'; payload: { queueId: string } }
+  | { type: 'SEND_CHAT'; payload: { text: string } }
+  | { type: 'SET_PLAY_MODE'; payload: { playMode: PlayMode } }
+  | { type: 'SET_AUTO_RECOMMEND'; payload: { enabled: boolean } }
+  | { type: 'REQUEUE_HISTORY'; payload: { queueId: string; playNext?: boolean } };

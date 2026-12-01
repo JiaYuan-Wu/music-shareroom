@@ -3,7 +3,7 @@ import request from 'supertest';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 import { createApp } from '../src/server/app.js';
-import { RoomManager } from '../src/server/roomManager.js';
+import { MAX_CHAT_MESSAGES, MAX_HISTORY_ITEMS, RoomManager } from '../src/server/roomManager.js';
 import { attachWsHub } from '../src/server/wsHub.js';
 import type { Track, WsServerMessage } from '../src/shared/types.js';
 
@@ -281,6 +281,152 @@ describe('T01 Core Room Sync Engine', () => {
       const pong = await q.waitForType('PONG');
       expect(pong.payload.clientTime).toBe(12345);
       expect(typeof pong.payload.serverTime).toBe('number');
+    });
+  });
+
+  describe('T11 Room History, PlayMode, Chat & Auto-Recommend', () => {
+    it('TC-01: records history on next/end, supports single_loop, requeueHistory, and WS SEND_CHAT', async () => {
+      let currentTime = 3_000_000;
+      const manager = new RoomManager({ now: () => currentTime });
+
+      const init = manager.getSnapshot('main');
+      expect(init.history).toEqual([]);
+      expect(init.playMode).toBe('sequence');
+      expect(init.autoRecommend).toBe(true);
+      expect(init.chatMessages).toEqual([]);
+
+      const first = manager.enqueue('main', sampleTrackA, 'Alice');
+      manager.enqueue('main', sampleTrackB, 'Bob');
+      const firstId = first.snapshot.playback.currentItem!.queueId;
+
+      // Single loop: TRACK_ENDED replays current track from 0s without pushing to history
+      const loopSnap = manager.setPlayMode('main', 'single_loop');
+      expect(loopSnap.playMode).toBe('single_loop');
+
+      currentTime += 10_000;
+      const loopEnd = manager.trackEnded('main', firstId);
+      expect(loopEnd.advanced).toBe(true);
+      expect(loopEnd.snapshot.playback.currentItem?.queueId).toBe(firstId);
+      expect(loopEnd.snapshot.playback.positionSec).toBe(0);
+      expect(loopEnd.snapshot.playback.status).toBe('playing');
+      expect(loopEnd.snapshot.history).toHaveLength(0);
+
+      // Next moves first track to history and plays second track
+      const afterNext = manager.next('main');
+      expect(afterNext.playback.currentItem?.track.mid).toBe('002def');
+      expect(afterNext.history).toHaveLength(1);
+      expect(afterNext.history[0].queueId).toBe(firstId);
+
+      // Requeue from history creates a new queueId
+      const requeued = manager.requeueHistory('main', firstId, 'Charlie', true);
+      expect(requeued.found).toBe(true);
+      expect(requeued.snapshot.queue).toHaveLength(1);
+      expect(requeued.snapshot.queue[0].track.mid).toBe('001abc');
+      expect(requeued.snapshot.queue[0].queueId).not.toBe(firstId);
+      expect(requeued.snapshot.queue[0].addedBy).toBe('Charlie');
+
+      // WS integration: SEND_CHAT broadcasts CHAT_MESSAGE to room members
+      const { app, roomManager } = createApp();
+      const server = http.createServer(app);
+      attachWsHub(server, roomManager);
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+      serversToClose.push(server);
+      const addr = server.address();
+      if (!addr || typeof addr === 'string') throw new Error('Unexpected address');
+
+      const wsA = new WebSocket(`ws://127.0.0.1:${addr.port}/ws?roomId=main&nickname=Alice`);
+      const wsB = new WebSocket(`ws://127.0.0.1:${addr.port}/ws?roomId=main&nickname=Bob`);
+      socketsToClose.push(wsA, wsB);
+      const qA = createWsQueue(wsA);
+      const qB = createWsQueue(wsB);
+      await Promise.all([qA.waitForType('ROOM_SNAPSHOT'), qB.waitForType('ROOM_SNAPSHOT')]);
+
+      wsA.send(JSON.stringify({ type: 'SEND_CHAT', payload: { text: '这首歌太好听了！' } }));
+      const [chatA, chatB] = await Promise.all([
+        qA.waitForType('CHAT_MESSAGE'),
+        qB.waitForType('CHAT_MESSAGE'),
+      ]);
+      expect(chatA.payload.nickname).toBe('Alice');
+      expect(chatA.payload.text).toBe('这首歌太好听了！');
+      expect(chatB.payload.id).toBe(chatA.payload.id);
+    });
+
+    it('TC-02: caps history at 200 items, chat at 50 messages, and rejects empty chat via WS', async () => {
+      const manager = new RoomManager();
+      for (let i = 0; i < MAX_HISTORY_ITEMS + 15; i++) {
+        manager.enqueue('main', { ...sampleTrackA, mid: `mid-${i}`, title: `Song ${i}` }, 'Tester');
+        manager.next('main');
+      }
+      const snap = manager.getSnapshot('main');
+      expect(snap.history).toHaveLength(MAX_HISTORY_ITEMS);
+      expect(snap.history[0].track.mid).toBe(`mid-${MAX_HISTORY_ITEMS + 14}`);
+
+      for (let i = 0; i < MAX_CHAT_MESSAGES + 10; i++) {
+        const res = manager.addChatMessage('main', 'c1', 'Tester', `msg-${i}`);
+        expect(res.ok).toBe(true);
+      }
+      const chatSnap = manager.getSnapshot('main');
+      expect(chatSnap.chatMessages).toHaveLength(MAX_CHAT_MESSAGES);
+      expect(chatSnap.chatMessages[0].text).toBe('msg-10');
+
+      const { app, roomManager } = createApp();
+      const server = http.createServer(app);
+      attachWsHub(server, roomManager);
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+      serversToClose.push(server);
+      const addr = server.address();
+      if (!addr || typeof addr === 'string') throw new Error('Unexpected address');
+
+      const ws = new WebSocket(`ws://127.0.0.1:${addr.port}/ws?roomId=main&nickname=Tester`);
+      socketsToClose.push(ws);
+      const q = createWsQueue(ws);
+      await q.waitForType('ROOM_SNAPSHOT');
+
+      ws.send(JSON.stringify({ type: 'SEND_CHAT', payload: { text: '   ' } }));
+      const err = await q.waitForType('ERROR');
+      expect(err.payload.code).toBe('ERR_INVALID_PAYLOAD');
+    });
+
+    it('TC-03: triggers auto-recommend on empty queue and falls back to idle on provider error', async () => {
+      const { app, roomManager } = createApp();
+      const server = http.createServer(app);
+      attachWsHub(server, roomManager);
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+      serversToClose.push(server);
+      const addr = server.address();
+      if (!addr || typeof addr === 'string') throw new Error('Unexpected address');
+
+      const ws = new WebSocket(`ws://127.0.0.1:${addr.port}/ws?roomId=main&nickname=Tester`);
+      socketsToClose.push(ws);
+      const q = createWsQueue(ws);
+      await q.waitForType('ROOM_SNAPSHOT');
+
+      roomManager.setRecommendProvider(async (_roomId, recentTracks) => {
+        expect(recentTracks.length).toBeGreaterThanOrEqual(1);
+        return sampleTrackB;
+      });
+
+      const first = roomManager.enqueue('main', sampleTrackA, 'Tester');
+      const firstId = first.snapshot.playback.currentItem!.queueId;
+      ws.send(JSON.stringify({ type: 'TRACK_ENDED', payload: { queueId: firstId } }));
+
+      // First snapshot goes idle, second snapshot comes from async auto-recommend
+      const snap1 = await q.waitForType('ROOM_SNAPSHOT');
+      expect(snap1.payload.playback.status).toBe('idle');
+      const snap2 = await q.waitForType('ROOM_SNAPSHOT');
+      expect(snap2.payload.playback.status).toBe('playing');
+      expect(snap2.payload.playback.currentItem?.track.mid).toBe('002def');
+      expect(snap2.payload.playback.currentItem?.addedBy).toBe('自动推荐');
+
+      // Provider throws -> safely stays idle without crashing
+      roomManager.setRecommendProvider(async () => {
+        throw new Error('Upstream recommend failed');
+      });
+      const secondId = snap2.payload.playback.currentItem!.queueId;
+      const ended = roomManager.trackEnded('main', secondId);
+      expect(ended.snapshot.playback.status).toBe('idle');
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      expect(roomManager.getSnapshot('main').playback.status).toBe('idle');
     });
   });
 });

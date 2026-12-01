@@ -52,6 +52,14 @@ export function attachWsHub(server: HttpServer, roomManager: RoomManager): WebSo
     }
   };
 
+  const unsubscribeSnapshot = roomManager.onSnapshot((targetRoomId, snapshot) => {
+    broadcast(targetRoomId, { type: 'ROOM_SNAPSHOT', payload: snapshot });
+  });
+
+  wss.on('close', () => {
+    unsubscribeSnapshot();
+  });
+
   wss.on('connection', (ws, req) => {
     const url = new URL(req.url ?? '/ws', 'http://localhost');
     const roomId = normalizeRoomId(url.searchParams.get('roomId') ?? undefined);
@@ -197,6 +205,92 @@ export function attachWsHub(server: HttpServer, roomManager: RoomManager): WebSo
           }
           const { queue } = roomManager.removeQueueItem(roomId, queueId);
           broadcast(roomId, { type: 'QUEUE_UPDATED', payload: { queue } });
+          break;
+        }
+
+        case 'SEND_CHAT': {
+          const text = (msg.payload as { text?: unknown } | undefined)?.text;
+          if (typeof text !== 'string') {
+            sendJson(ws, {
+              type: 'ERROR',
+              payload: { code: 'ERR_INVALID_PAYLOAD', message: 'SEND_CHAT requires text string' },
+            });
+            return;
+          }
+          const result = roomManager.addChatMessage(roomId, client.clientId, client.nickname, text);
+          if (!result.ok) {
+            sendJson(ws, {
+              type: 'ERROR',
+              payload: { code: 'ERR_INVALID_PAYLOAD', message: result.error },
+            });
+            return;
+          }
+          broadcast(roomId, { type: 'CHAT_MESSAGE', payload: result.message });
+          break;
+        }
+
+        case 'SET_PLAY_MODE': {
+          const playMode = (msg.payload as { playMode?: unknown } | undefined)?.playMode;
+          if (playMode !== 'sequence' && playMode !== 'single_loop') {
+            sendJson(ws, {
+              type: 'ERROR',
+              payload: {
+                code: 'ERR_INVALID_PAYLOAD',
+                message: 'SET_PLAY_MODE requires sequence or single_loop',
+              },
+            });
+            return;
+          }
+          const nextSnap = roomManager.setPlayMode(roomId, playMode);
+          broadcast(roomId, { type: 'ROOM_SNAPSHOT', payload: nextSnap });
+          break;
+        }
+
+        case 'SET_AUTO_RECOMMEND': {
+          const enabled = (msg.payload as { enabled?: unknown } | undefined)?.enabled;
+          if (typeof enabled !== 'boolean') {
+            sendJson(ws, {
+              type: 'ERROR',
+              payload: {
+                code: 'ERR_INVALID_PAYLOAD',
+                message: 'SET_AUTO_RECOMMEND requires boolean enabled',
+              },
+            });
+            return;
+          }
+          const nextSnap = roomManager.setAutoRecommend(roomId, enabled);
+          broadcast(roomId, { type: 'ROOM_SNAPSHOT', payload: nextSnap });
+          break;
+        }
+
+        case 'REQUEUE_HISTORY': {
+          const payload = msg.payload as { queueId?: unknown; playNext?: unknown } | undefined;
+          const queueId = payload?.queueId;
+          if (typeof queueId !== 'string' || queueId.trim().length === 0) {
+            sendJson(ws, {
+              type: 'ERROR',
+              payload: { code: 'ERR_INVALID_PAYLOAD', message: 'REQUEUE_HISTORY requires queueId' },
+            });
+            return;
+          }
+          const res = roomManager.requeueHistory(
+            roomId,
+            queueId,
+            client.nickname,
+            Boolean(payload?.playNext)
+          );
+          if (!res.found) {
+            sendJson(ws, {
+              type: 'ERROR',
+              payload: { code: 'ERR_INVALID_PAYLOAD', message: 'History item not found' },
+            });
+            return;
+          }
+          if (res.startedImmediately) {
+            broadcast(roomId, { type: 'ROOM_SNAPSHOT', payload: res.snapshot });
+          } else {
+            broadcast(roomId, { type: 'QUEUE_UPDATED', payload: { queue: res.snapshot.queue } });
+          }
           break;
         }
 

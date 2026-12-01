@@ -1,22 +1,35 @@
 import { randomUUID } from 'node:crypto';
 import type {
+  ChatMessage,
   PlaybackState,
+  PlayMode,
   QueueItem,
   RoomMember,
   RoomSnapshot,
   Track,
 } from '../shared/types.js';
 
+export const MAX_HISTORY_ITEMS = 200;
+export const MAX_CHAT_MESSAGES = 50;
+
+export type RecommendProvider = (roomId: string, recentTracks: Track[]) => Promise<Track | null>;
+export type RoomSnapshotListener = (roomId: string, snapshot: RoomSnapshot) => void;
+
 interface InternalRoom {
   roomId: string;
   playback: PlaybackState;
   queue: QueueItem[];
+  history: QueueItem[];
+  playMode: PlayMode;
+  autoRecommend: boolean;
+  chatMessages: ChatMessage[];
   members: Map<string, RoomMember>;
 }
 
 export interface RoomManagerOptions {
   now?: () => number;
   resolvePlayUrl?: (track: Track) => string;
+  recommendProvider?: RecommendProvider;
 }
 
 export function normalizeRoomId(roomId?: string): string {
@@ -28,6 +41,9 @@ export class RoomManager {
   private readonly rooms = new Map<string, InternalRoom>();
   private readonly now: () => number;
   private readonly resolvePlayUrl: (track: Track) => string;
+  private recommendProvider: RecommendProvider | null;
+  private readonly snapshotListeners = new Set<RoomSnapshotListener>();
+  private readonly pendingRecommendRooms = new Set<string>();
 
   constructor(options: RoomManagerOptions = {}) {
     this.now = options.now ?? (() => Date.now());
@@ -37,6 +53,24 @@ export class RoomManager {
         track.source === 'netease'
           ? `/api/netease/stream/${encodeURIComponent(track.mid)}`
           : `/api/qq/stream/${encodeURIComponent(track.mid)}`);
+    this.recommendProvider = options.recommendProvider ?? null;
+  }
+
+  setRecommendProvider(provider: RecommendProvider | null): void {
+    this.recommendProvider = provider;
+  }
+
+  onSnapshot(listener: RoomSnapshotListener): () => void {
+    this.snapshotListeners.add(listener);
+    return () => {
+      this.snapshotListeners.delete(listener);
+    };
+  }
+
+  private emitSnapshot(roomId: string, snapshot: RoomSnapshot): void {
+    for (const listener of this.snapshotListeners) {
+      listener(roomId, snapshot);
+    }
   }
 
   private ensureRoom(roomId?: string): InternalRoom {
@@ -53,6 +87,10 @@ export class RoomManager {
           updatedAt: this.now(),
         },
         queue: [],
+        history: [],
+        playMode: 'sequence',
+        autoRecommend: true,
+        chatMessages: [],
         members: new Map(),
       };
       this.rooms.set(id, room);
@@ -73,6 +111,10 @@ export class RoomManager {
       roomId: room.roomId,
       playback: { ...room.playback },
       queue: [...room.queue],
+      history: [...room.history],
+      playMode: room.playMode,
+      autoRecommend: room.autoRecommend,
+      chatMessages: [...room.chatMessages],
       members: Array.from(room.members.values()),
       serverTime: nowMs,
     };
@@ -204,9 +246,55 @@ export class RoomManager {
     return { playback: { ...room.playback }, serverTime: nowMs };
   }
 
+  private pushHistory(room: InternalRoom, item: QueueItem | null): void {
+    if (!item) {
+      return;
+    }
+    room.history.unshift(item);
+    if (room.history.length > MAX_HISTORY_ITEMS) {
+      room.history.length = MAX_HISTORY_ITEMS;
+    }
+  }
+
+  private triggerAutoRecommend(room: InternalRoom): void {
+    if (!room.autoRecommend || !this.recommendProvider) {
+      return;
+    }
+    if (this.pendingRecommendRooms.has(room.roomId)) {
+      return;
+    }
+
+    const provider = this.recommendProvider;
+    const recentTracks = room.history.slice(0, 10).map((item) => item.track);
+    this.pendingRecommendRooms.add(room.roomId);
+
+    void Promise.resolve()
+      .then(() => provider(room.roomId, recentTracks))
+      .then((track) => {
+        if (!track) {
+          return;
+        }
+        const latestRoom = this.rooms.get(room.roomId);
+        if (!latestRoom || !latestRoom.autoRecommend) {
+          return;
+        }
+        if (latestRoom.playback.status === 'idle' && !latestRoom.playback.currentItem) {
+          const { snapshot } = this.enqueue(room.roomId, track, '自动推荐', false);
+          this.emitSnapshot(room.roomId, snapshot);
+        }
+      })
+      .catch(() => {
+        // Auto-recommend failure should leave room safely in idle state
+      })
+      .finally(() => {
+        this.pendingRecommendRooms.delete(room.roomId);
+      });
+  }
+
   next(roomId?: string): RoomSnapshot {
     const room = this.ensureRoom(roomId);
     const nowMs = this.now();
+    this.pushHistory(room, room.playback.currentItem);
     const nextItem = room.queue.shift() ?? null;
 
     if (nextItem) {
@@ -225,6 +313,7 @@ export class RoomManager {
         positionSec: 0,
         updatedAt: nowMs,
       };
+      this.triggerAutoRecommend(room);
     }
 
     return this.buildSnapshot(room, nowMs);
@@ -236,6 +325,19 @@ export class RoomManager {
   ): { advanced: boolean; snapshot: RoomSnapshot } {
     const room = this.ensureRoom(roomId);
     if (room.playback.currentItem?.queueId === queueId) {
+      if (room.playMode === 'single_loop') {
+        const nowMs = this.now();
+        room.playback = {
+          ...room.playback,
+          status: 'playing',
+          positionSec: 0,
+          updatedAt: nowMs,
+        };
+        return {
+          advanced: true,
+          snapshot: this.buildSnapshot(room, nowMs),
+        };
+      }
       return {
         advanced: true,
         snapshot: this.next(roomId),
@@ -251,5 +353,77 @@ export class RoomManager {
     const room = this.ensureRoom(roomId);
     room.queue = room.queue.filter((item) => item.queueId !== queueId);
     return { queue: [...room.queue] };
+  }
+
+  requeueHistory(
+    roomId: string | undefined,
+    queueId: string,
+    addedBy: string,
+    playNext = false
+  ): { found: boolean; snapshot: RoomSnapshot; startedImmediately: boolean } {
+    const room = this.ensureRoom(roomId);
+    const historyItem = room.history.find((item) => item.queueId === queueId);
+    if (!historyItem) {
+      return {
+        found: false,
+        snapshot: this.buildSnapshot(room, this.now()),
+        startedImmediately: false,
+      };
+    }
+    const { snapshot, startedImmediately } = this.enqueue(
+      roomId,
+      historyItem.track,
+      addedBy,
+      playNext
+    );
+    return { found: true, snapshot, startedImmediately };
+  }
+
+  setPlayMode(roomId: string | undefined, playMode: PlayMode): RoomSnapshot {
+    const room = this.ensureRoom(roomId);
+    room.playMode = playMode;
+    return this.buildSnapshot(room, this.now());
+  }
+
+  setAutoRecommend(roomId: string | undefined, enabled: boolean): RoomSnapshot {
+    const room = this.ensureRoom(roomId);
+    room.autoRecommend = enabled;
+    return this.buildSnapshot(room, this.now());
+  }
+
+  addChatMessage(
+    roomId: string | undefined,
+    clientId: string,
+    nickname: string,
+    text: string
+  ): { ok: true; message: ChatMessage; snapshot: RoomSnapshot } | { ok: false; error: string } {
+    const trimmed = text.trim();
+    if (!trimmed || trimmed.length > 200) {
+      return {
+        ok: false,
+        error: 'Chat message must be 1 to 200 characters',
+      };
+    }
+
+    const room = this.ensureRoom(roomId);
+    const nowMs = this.now();
+    const message: ChatMessage = {
+      id: randomUUID(),
+      clientId,
+      nickname: nickname.trim() || 'Guest',
+      text: trimmed,
+      sentAt: nowMs,
+    };
+
+    room.chatMessages.push(message);
+    if (room.chatMessages.length > MAX_CHAT_MESSAGES) {
+      room.chatMessages.splice(0, room.chatMessages.length - MAX_CHAT_MESSAGES);
+    }
+
+    return {
+      ok: true,
+      message,
+      snapshot: this.buildSnapshot(room, nowMs),
+    };
   }
 }

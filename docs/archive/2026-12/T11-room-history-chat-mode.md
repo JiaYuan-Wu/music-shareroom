@@ -2,7 +2,7 @@
 task_id: T11
 title: 房间状态机扩展（200首已播历史、循环模式、聊天弹幕、推荐续播钩子）
 wave: 1
-status: READY
+status: ARCHIVED
 branch: feat/T11-room-history-chat-mode
 ---
 
@@ -44,14 +44,19 @@ branch: feat/T11-room-history-chat-mode
 <!-- HANDOVER-START -->
 ```json
 {
-  "status": "PENDING",
-  "mve_passed": false,
-  "delivered_files": [],
-  "public_interface": "",
-  "mve_evidence": "",
+  "status": "READY_FOR_MERGE",
+  "mve_passed": true,
+  "delivered_files": [
+    "src/shared/types.ts",
+    "src/server/roomManager.ts",
+    "src/server/wsHub.ts",
+    "tests/roomManager.test.ts"
+  ],
+  "public_interface": "PlayMode, AudioQuality, AudioEffectPreset, ChatMessage; RoomManager.requeueHistory/setPlayMode/setAutoRecommend/addChatMessage/setRecommendProvider/onSnapshot; WS SEND_CHAT/SET_PLAY_MODE/SET_AUTO_RECOMMEND/REQUEUE_HISTORY/CHAT_MESSAGE",
+  "mve_evidence": "npx.cmd vitest run tests/roomManager.test.ts (8 passed, 0 failed) & npx.cmd tsc --noEmit (exit code 0)",
   "blockers": "",
-  "next_action": "",
-  "context_notes": ""
+  "next_action": "Run orchestrate.ps1 collect T11",
+  "context_notes": "RoomManager emits snapshot updates via onSnapshot listener when async recommendProvider resolves, allowing wsHub to broadcast ROOM_SNAPSHOT without tight coupling."
 }
 ```
 <!-- HANDOVER-END -->
