@@ -2,7 +2,7 @@
 task_id: T08
 title: 网易云音乐接口适配层（扫码/Cookie登录、歌单、音频流代理）
 wave: 1
-status: READY
+status: ARCHIVED
 branch: feat/T08-netease-adapter
 ---
 
@@ -49,14 +49,24 @@ branch: feat/T08-netease-adapter
 <!-- HANDOVER-START -->
 ```json
 {
-  "status": "PENDING",
-  "mve_passed": false,
-  "delivered_files": [],
-  "public_interface": "",
-  "mve_evidence": "",
+  "status": "READY_FOR_MERGE",
+  "mve_passed": true,
+  "delivered_files": [
+    "package.json",
+    "package-lock.json",
+    "src/shared/types.ts",
+    "src/server/netease/types.ts",
+    "src/server/netease/sessionStore.ts",
+    "src/server/netease/adapter.ts",
+    "src/server/netease/mockAdapter.ts",
+    "src/server/netease/router.ts",
+    "tests/netease.test.ts"
+  ],
+  "public_interface": "createNeteaseRouter(options?), NeteaseMusicAdapter, MockNeteaseMusicAdapter, NeteaseSessionStore, NeteaseAuthStatus",
+  "mve_evidence": "npx.cmd vitest run tests/netease.test.ts -> 11 passed (0 failed); npx.cmd tsc --noEmit -> exit 0",
   "blockers": "",
-  "next_action": "",
-  "context_notes": ""
+  "next_action": "执行 orchestrate.ps1 collect T08 校验合并并归档，随后推进 T09/T10 挂载 /api/netease 路由与前端切换",
+  "context_notes": "@neteasecloudmusicapienhanced/api 的 interface.d.ts 中 SoundQualityType 为 const enum，在 isolatedModules: true 下通过局部 NeteaseApiClient 接口封装可避免跨模块 const enum 编译报错并便于单测注入。"
 }
 ```
 <!-- HANDOVER-END -->

@@ -6,7 +6,7 @@ export interface Track {
   album?: string;       // 专辑名
   coverUrl?: string;    // 封面图 URL
   durationSec: number;  // 时长（秒），未知时为 0
-  source: 'qq' | 'mock';
+  source: 'qq' | 'netease' | 'mock';
 }
 
 export interface QueueItem {
@@ -54,11 +54,21 @@ export interface QQAuthStatus {
   expiresHint?: string;
 }
 
+export interface NeteaseAuthStatus {
+  authenticated: boolean;
+  uid?: string;                 // 脱敏或展示用网易云用户 ID
+  nickname?: string;
+  authMode?: 'qrcode' | 'cookie' | 'mock';
+  expiresHint?: string;
+}
+
 export type ErrorCode =
   | 'ERR_ROOM_NOT_FOUND'
   | 'ERR_SONG_UNAVAILABLE'
   | 'ERR_QQ_AUTH_EXPIRED'
   | 'ERR_QQ_AUTH_REQUIRED'
+  | 'ERR_NETEASE_AUTH_EXPIRED'
+  | 'ERR_NETEASE_AUTH_REQUIRED'
   | 'ERR_INVALID_PAYLOAD'
   | 'ERR_UPSTREAM_FAILED';
 

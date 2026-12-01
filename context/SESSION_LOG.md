@@ -2,6 +2,12 @@
 
 > 按时间倒序记录。每次有效开发、排障或 `collect` 归档收尾时追加一条，确保任何新打开的 Agent 都能快速回溯脉络。
 
+## 2026-12-01 11:04 | Agent: Sub-Agent (T08) | 归档 网易云音乐接口适配层（扫码/Cookie登录、歌单、音频流代理）
+- **改动摘要**：交付文件 `package.json, package-lock.json, src/shared/types.ts, src/server/netease/types.ts, src/server/netease/sessionStore.ts, src/server/netease/adapter.ts, src/server/netease/mockAdapter.ts, src/server/netease/router.ts, tests/netease.test.ts`；对外接口：createNeteaseRouter(options?), NeteaseMusicAdapter, MockNeteaseMusicAdapter, NeteaseSessionStore, NeteaseAuthStatus
+- **交接与坑点备注**：@neteasecloudmusicapienhanced/api 的 interface.d.ts 中 SoundQualityType 为 const enum，在 isolatedModules: true 下通过局部 NeteaseApiClient 接口封装可避免跨模块 const enum 编译报错并便于单测注入。
+- **验证结果**：门禁 3 白名单与门禁 4 erify_cmd 实测通过，已 Squash 合并至 `main`。
+- **遗留 / 下一步**：执行 orchestrate.ps1 collect T08 校验合并并归档，随后推进 T09/T10 挂载 /api/netease 路由与前端切换
+
 ## 2026-12-01 10:47 | Agent: Sub-Agent (T07) | 归档 支持已登录用户将喜欢的歌曲加入个人歌单
 - **改动摘要**：交付文件 `src/shared/types.ts, src/server/qqmusic/types.ts, src/server/qqmusic/adapter.ts, src/server/qqmusic/mockAdapter.ts, src/server/qqmusic/router.ts, src/client/components/PlayerBar.tsx, src/client/components/QueuePanel.tsx, src/client/App.tsx, tests/qqmusic.test.ts`；对外接口：POST /api/qq/playlists/:playlistId/tracks + IQQMusicAdapter.addTrackToPlaylist + PlaylistSummary.dirId + PlayerBar/QueuePanel 收藏到歌单交互弹窗
 - **交接与坑点备注**：QQ 音乐自建歌单加歌接口 fcg_music_add2songdir.fcg 使用 dirid（优先取歌单 dirId，回落 playlistId）与 midlist，已登录会话缺失返回 401 ERR_QQ_AUTH_REQUIRED，上游返回 code 1000/-1000 映射为 401 ERR_QQ_AUTH_EXPIRED。

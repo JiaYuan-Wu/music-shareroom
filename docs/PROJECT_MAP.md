@@ -26,6 +26,7 @@
 | 2026-12-01 | `T05` | `src/server/qqmusic/adapter.ts, tests/qqmusic.test.ts` | QQMusicAdapter.search(keyword: string, limit?: number): Promise<Track[]> |
 | 2026-12-01 | `T06` | `src/server/qqmusic/adapter.ts, tests/qqmusic.test.ts` | QQMusicAdapter.checkQrLogin(qrKey: string): Promise<QRLoginStatusResult> |
 | 2026-12-01 | `T07` | `src/shared/types.ts, src/server/qqmusic/types.ts, src/server/qqmusic/adapter.ts, src/server/qqmusic/mockAdapter.ts, src/server/qqmusic/router.ts, src/client/components/PlayerBar.tsx, src/client/components/QueuePanel.tsx, src/client/App.tsx, tests/qqmusic.test.ts` | POST /api/qq/playlists/:playlistId/tracks + IQQMusicAdapter.addTrackToPlaylist + PlaylistSummary.dirId + PlayerBar/QueuePanel 收藏到歌单交互弹窗 |
+| 2026-12-01 | `T08` | `package.json, package-lock.json, src/shared/types.ts, src/server/netease/types.ts, src/server/netease/sessionStore.ts, src/server/netease/adapter.ts, src/server/netease/mockAdapter.ts, src/server/netease/router.ts, tests/netease.test.ts` | createNeteaseRouter(options?), NeteaseMusicAdapter, MockNeteaseMusicAdapter, NeteaseSessionStore, NeteaseAuthStatus |
 <!-- MAP-TABLE-END -->
 
 ## 三、关键约定

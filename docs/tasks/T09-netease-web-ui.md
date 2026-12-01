@@ -1,8 +1,8 @@
----
+﻿---
 task_id: T09
 title: 前端接入网易云登录、个人歌单展示与点歌播放
 wave: 2
-status: WAITING
+status: READY
 branch: feat/T09-netease-web-ui
 ---
 
@@ -58,3 +58,4 @@ branch: feat/T09-netease-web-ui
 }
 ```
 <!-- HANDOVER-END -->
+
