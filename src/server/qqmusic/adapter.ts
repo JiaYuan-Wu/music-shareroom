@@ -178,28 +178,21 @@ export class QQMusicAdapter implements IQQMusicAdapter {
     }
     const safeLimit = Math.min(Math.max(1, Math.floor(limit)), 50);
     try {
-      const resp = await this.http.post(
-        'https://u.y.qq.com/cgi-bin/musicu.fcg',
+      const resp = await this.http.get(
+        'https://c.y.qq.com/soso/fcgi-bin/client_search_cp',
         {
-          comm: { ct: 24, cv: 0 },
-          req: {
-            module: 'music.search.SearchCgiService',
-            method: 'DoSearchForQQMusicMobile',
-            param: {
-              search_type: 0,
-              query: clean,
-              page_num: 1,
-              num_per_page: safeLimit,
-            },
+          params: {
+            w: clean,
+            p: 1,
+            n: safeLimit,
+            format: 'json',
+            new_json: 1,
           },
+          headers: QQ_HEADERS,
         },
-        { headers: { ...QQ_HEADERS, 'Content-Type': 'application/json' } },
       );
 
-      const list: unknown[] =
-        resp.data?.req?.data?.body?.item_song ??
-        resp.data?.req?.data?.body?.song?.list ??
-        [];
+      const list: unknown[] = resp.data?.data?.song?.list ?? [];
 
       return list
         .filter((item): item is Record<string, unknown> =>

@@ -2,7 +2,7 @@
 task_id: T05
 title: 修复 QQ 音乐真实搜索接口返回空列表
 wave: 4
-status: READY
+status: ARCHIVED
 branch: fix/T05-qq-search
 ---
 
@@ -42,14 +42,17 @@ branch: fix/T05-qq-search
 <!-- HANDOVER-START -->
 ```json
 {
-  "status": "PENDING",
-  "mve_passed": false,
-  "delivered_files": [],
-  "public_interface": "",
-  "mve_evidence": "",
+  "status": "READY_FOR_MERGE",
+  "mve_passed": true,
+  "delivered_files": [
+    "src/server/qqmusic/adapter.ts",
+    "tests/qqmusic.test.ts"
+  ],
+  "public_interface": "QQMusicAdapter.search(keyword: string, limit?: number): Promise<Track[]>",
+  "mve_evidence": "npx.cmd vitest run tests/qqmusic.test.ts 13/13 passed (包含 TC-01 client_search_cp 映射、TC-02 空关键词 ERR_INVALID_PAYLOAD、TC-03 上游异常 ERR_UPSTREAM_FAILED)",
   "blockers": "",
-  "next_action": "",
-  "context_notes": ""
+  "next_action": "主会话运行 orchestrate.ps1 collect T05 完成硬校验合并与归档",
+  "context_notes": "QQMusicAdapter.search 已切换为 GET https://c.y.qq.com/soso/fcgi-bin/client_search_cp (format=json&new_json=1)，从 resp.data?.data?.song?.list 读取歌曲列表。"
 }
 ```
 <!-- HANDOVER-END -->

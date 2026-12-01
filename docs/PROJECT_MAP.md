@@ -23,6 +23,7 @@
 | 2026-12-01 | `T03` | `index.html, vite.config.ts, postcss.config.js, tailwind.config.js, src/client/main.tsx, src/client/App.tsx, src/client/index.css, src/client/hooks/useRoomSync.ts, src/client/components/PlayerBar.tsx, src/client/components/QueuePanel.tsx, src/client/components/SearchAndPlaylistPanel.tsx, src/client/components/QQAuthModal.tsx, tests/clientSync.test.ts` | dist/client/index.html; useRoomSync(), computeTargetPositionSec(), shouldSeekCorrection(), parseRoomIdFromPath(), PlayerBar, QueuePanel, SearchAndPlaylistPanel, QQAuthModal, App |
 | 2026-12-01 | `T02` | `src/server/qqmusic/types.ts, src/server/qqmusic/sessionStore.ts, src/server/qqmusic/adapter.ts, src/server/qqmusic/mockAdapter.ts, src/server/qqmusic/router.ts, tests/qqmusic.test.ts` | createQQMusicRouter(options?), QQMusicAdapter, MockQQMusicAdapter, SessionStore, QQMusicError, IQQMusicAdapter |
 | 2026-12-01 | `T04` | `src/server/app.ts, src/server/index.ts, tests/e2e.test.ts, README.md, .env.example` | createApp(options?: CreateAppOptions) 默认挂载 /api/qq 与 dist/client SPA 回退；server 入口监听 HOST:PORT 并输出局域网访问地址 |
+| 2026-12-01 | `T05` | `src/server/qqmusic/adapter.ts, tests/qqmusic.test.ts` | QQMusicAdapter.search(keyword: string, limit?: number): Promise<Track[]> |
 <!-- MAP-TABLE-END -->
 
 ## 三、关键约定

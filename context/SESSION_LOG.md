@@ -2,6 +2,12 @@
 
 > 按时间倒序记录。每次有效开发、排障或 `collect` 归档收尾时追加一条，确保任何新打开的 Agent 都能快速回溯脉络。
 
+## 2026-12-01 10:34 | Agent: Sub-Agent (T05) | 归档 修复 QQ 音乐真实搜索接口返回空列表
+- **改动摘要**：交付文件 `src/server/qqmusic/adapter.ts, tests/qqmusic.test.ts`；对外接口：QQMusicAdapter.search(keyword: string, limit?: number): Promise<Track[]>
+- **交接与坑点备注**：QQMusicAdapter.search 已切换为 GET https://c.y.qq.com/soso/fcgi-bin/client_search_cp (format=json&new_json=1)，从 resp.data?.data?.song?.list 读取歌曲列表。
+- **验证结果**：门禁 3 白名单与门禁 4 erify_cmd 实测通过，已 Squash 合并至 `main`。
+- **遗留 / 下一步**：主会话运行 orchestrate.ps1 collect T05 完成硬校验合并与归档
+
 ## 2026-12-01 | 完成全量回归验证与阶段 4 复盘收尾
 - **改动摘要**：`T01`~`T04` 全部通过六道硬门禁归档；在 `main` 运行全量构建与回归测试；生成 `docs/04_REVIEW.md` 并刷新 `context/CURRENT.md`。
 - **验证结果**：`build:client` 成功；`vitest run` 4 文件 22 条用例全通过；`tsc --noEmit` 0 错误。

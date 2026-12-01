@@ -1,10 +1,12 @@
+import type { AxiosInstance } from 'axios';
 import request from 'supertest';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/server/app.js';
+import { QQMusicAdapter } from '../src/server/qqmusic/adapter.js';
 import { MockQQMusicAdapter } from '../src/server/qqmusic/mockAdapter.js';
 import { createQQMusicRouter } from '../src/server/qqmusic/router.js';
 import { SessionStore } from '../src/server/qqmusic/sessionStore.js';
-import type { QQSessionData } from '../src/server/qqmusic/types.js';
+import { QQMusicError, type QQSessionData } from '../src/server/qqmusic/types.js';
 
 describe('QQ Music Adapter & Router (T02)', () => {
   let sessionStore: SessionStore;
@@ -248,5 +250,104 @@ describe('QQ Music Adapter & Router (T02)', () => {
       });
       expect(JSON.stringify(res.body)).not.toContain(secret);
     });
+  });
+});
+
+describe('QQMusicAdapter.search (T05)', () => {
+  it('TC-01: 调用 client_search_cp 并正确映射歌曲列表为 Track[]', async () => {
+    const mockGet = vi.fn().mockResolvedValue({
+      data: {
+        data: {
+          song: {
+            list: [
+              {
+                id: 97773,
+                mid: '0039MnYb0qxYhV',
+                name: '晴天',
+                singer: [{ name: '周杰伦' }],
+                album: { name: '叶惠美', mid: '000MkMqm195j6Y' },
+                interval: 269,
+              },
+              {
+                songmid: '001ABC',
+                songname: '七里香',
+                singer: [{ name: '周杰伦' }],
+                albumname: '七里香',
+                albummid: '002XYZ',
+                duration: 299,
+              },
+            ],
+          },
+        },
+      },
+    });
+    const adapter = new QQMusicAdapter({ get: mockGet } as unknown as AxiosInstance);
+
+    const tracks = await adapter.search(' 周杰伦 ', 10);
+
+    expect(mockGet).toHaveBeenCalledTimes(1);
+    expect(mockGet).toHaveBeenCalledWith(
+      'https://c.y.qq.com/soso/fcgi-bin/client_search_cp',
+      expect.objectContaining({
+        params: {
+          w: '周杰伦',
+          p: 1,
+          n: 10,
+          format: 'json',
+          new_json: 1,
+        },
+        headers: expect.objectContaining({
+          Referer: 'https://y.qq.com/',
+        }),
+      }),
+    );
+    expect(tracks).toEqual([
+      {
+        mid: '0039MnYb0qxYhV',
+        id: 97773,
+        title: '晴天',
+        artist: '周杰伦',
+        album: '叶惠美',
+        coverUrl: 'https://y.gtimg.cn/music/photo_new/T002R300x300M000000MkMqm195j6Y.jpg',
+        durationSec: 269,
+        source: 'qq',
+      },
+      {
+        mid: '001ABC',
+        id: undefined,
+        title: '七里香',
+        artist: '周杰伦',
+        album: '七里香',
+        coverUrl: 'https://y.gtimg.cn/music/photo_new/T002R300x300M000002XYZ.jpg',
+        durationSec: 299,
+        source: 'qq',
+      },
+    ]);
+  });
+
+  it('TC-02: 空关键词抛出 ERR_INVALID_PAYLOAD', async () => {
+    const mockGet = vi.fn();
+    const adapter = new QQMusicAdapter({ get: mockGet } as unknown as AxiosInstance);
+
+    await expect(adapter.search('   ')).rejects.toMatchObject({
+      name: 'QQMusicError',
+      code: 'ERR_INVALID_PAYLOAD',
+      statusCode: 400,
+    });
+    expect(mockGet).not.toHaveBeenCalled();
+  });
+
+  it('TC-03: 上游请求异常抛出 ERR_UPSTREAM_FAILED', async () => {
+    const mockGet = vi.fn().mockRejectedValue(new Error('network timeout'));
+    const adapter = new QQMusicAdapter({ get: mockGet } as unknown as AxiosInstance);
+
+    try {
+      await adapter.search('周杰伦');
+      expect.unreachable('应该抛出 QQMusicError');
+    } catch (err) {
+      expect(err).toBeInstanceOf(QQMusicError);
+      expect((err as QQMusicError).code).toBe('ERR_UPSTREAM_FAILED');
+      expect((err as QQMusicError).statusCode).toBe(502);
+    }
   });
 });
