@@ -1,12 +1,13 @@
 import React from 'react';
-import { ListMusic, Music2, Radio, SkipForward, Trash2 } from 'lucide-react';
-import type { QueueItem } from '../../shared/types';
+import { Heart, ListMusic, Music2, Radio, SkipForward, Trash2 } from 'lucide-react';
+import type { QueueItem, Track } from '../../shared/types';
 
 export interface QueuePanelProps {
   queue: QueueItem[];
   currentItem: QueueItem | null;
   onRemove: (queueId: string) => void;
   onNext: () => void;
+  onAddToPlaylist?: (track: Track) => void;
 }
 
 function formatDuration(sec: number): string {
@@ -21,6 +22,7 @@ export const QueuePanel: React.FC<QueuePanelProps> = ({
   currentItem,
   onRemove,
   onNext,
+  onAddToPlaylist,
 }) => {
   return (
     <section className="flex flex-col rounded-2xl border border-slate-800/80 bg-slate-900/60 p-4 shadow-sm">
@@ -75,6 +77,17 @@ export const QueuePanel: React.FC<QueuePanelProps> = ({
             <span className="font-mono text-xs text-emerald-300">
               {formatDuration(currentItem.track.durationSec)}
             </span>
+            {onAddToPlaylist && (
+              <button
+                type="button"
+                onClick={() => onAddToPlaylist(currentItem.track)}
+                aria-label={`收藏 ${currentItem.track.title} 到歌单`}
+                title="收藏到歌单"
+                className="rounded-lg p-1.5 text-slate-300 transition hover:bg-rose-500/15 hover:text-rose-400"
+              >
+                <Heart className="h-4 w-4" />
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -119,6 +132,18 @@ export const QueuePanel: React.FC<QueuePanelProps> = ({
               <span className="hidden font-mono text-xs text-slate-500 sm:inline">
                 {formatDuration(item.track.durationSec)}
               </span>
+
+              {onAddToPlaylist && (
+                <button
+                  type="button"
+                  onClick={() => onAddToPlaylist(item.track)}
+                  aria-label={`收藏 ${item.track.title} 到歌单`}
+                  title="收藏到歌单"
+                  className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-500/15 hover:text-rose-400"
+                >
+                  <Heart className="h-4 w-4" />
+                </button>
+              )}
 
               <button
                 type="button"

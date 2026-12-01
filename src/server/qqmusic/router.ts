@@ -240,6 +240,67 @@ export function createQQMusicRouter(
     }),
   );
 
+  router.post(
+    '/playlists/:playlistId/tracks',
+    asyncHandler(async (req, res) => {
+      const token = getSessionTokenFromRequest(req);
+      const session = sessionStore.getSession(token);
+      if (!session) {
+        throw new QQMusicError(
+          'ERR_QQ_AUTH_REQUIRED',
+          '请先登录 QQ 音乐后再收藏歌曲到歌单',
+          401,
+        );
+      }
+
+      const playlistId =
+        typeof req.params.playlistId === 'string'
+          ? req.params.playlistId.trim()
+          : '';
+      const mid =
+        typeof req.body?.mid === 'string' ? req.body.mid.trim() : '';
+      if (!playlistId || !mid) {
+        throw new QQMusicError(
+          'ERR_INVALID_PAYLOAD',
+          'playlistId 与歌曲 mid 不能为空',
+          400,
+        );
+      }
+
+      const rawDirId = req.body?.dirId;
+      const dirId =
+        typeof rawDirId === 'number' && Number.isFinite(rawDirId)
+          ? rawDirId
+          : undefined;
+
+      const result = await adapter.addTrackToPlaylist(
+        playlistId,
+        {
+          mid,
+          id: typeof req.body?.id === 'number' ? req.body.id : undefined,
+          title:
+            typeof req.body?.title === 'string' ? req.body.title : undefined,
+          artist:
+            typeof req.body?.artist === 'string' ? req.body.artist : undefined,
+          album:
+            typeof req.body?.album === 'string' ? req.body.album : undefined,
+          coverUrl:
+            typeof req.body?.coverUrl === 'string'
+              ? req.body.coverUrl
+              : undefined,
+          durationSec:
+            typeof req.body?.durationSec === 'number'
+              ? req.body.durationSec
+              : undefined,
+        },
+        session,
+        dirId,
+      );
+
+      res.json({ ok: true, data: result });
+    }),
+  );
+
   router.get(
     '/stream/:mid',
     asyncHandler(async (req, res) => {

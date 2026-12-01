@@ -525,6 +525,7 @@ export class QQMusicAdapter implements IQQMusicAdapter {
         .filter((item) => String(item.tid ?? item.dissid ?? '0') !== '0')
         .map((item) => ({
           id: String(item.tid ?? item.dissid),
+          dirId: Number(item.dirid) || undefined,
           title: String(item.diss_name ?? item.title ?? '未命名歌单'),
           coverUrl: item.diss_cover ? String(item.diss_cover) : undefined,
           songCount: Number(item.song_cnt ?? item.songnum ?? 0) || 0,
@@ -587,6 +588,96 @@ export class QQMusicAdapter implements IQQMusicAdapter {
       throw new QQMusicError(
         'ERR_UPSTREAM_FAILED',
         '拉取歌单曲目失败',
+        502,
+      );
+    }
+  }
+
+  async addTrackToPlaylist(
+    playlistId: string,
+    track: {
+      mid: string;
+      id?: number;
+      title?: string;
+      artist?: string;
+      album?: string;
+      coverUrl?: string;
+      durationSec?: number;
+    },
+    session: QQSessionData,
+    dirId?: number,
+  ): Promise<{ added: true; playlistId: string; mid: string }> {
+    const cleanPlaylistId = playlistId.trim();
+    const cleanMid = track.mid.trim();
+    if (!cleanPlaylistId || !cleanMid) {
+      throw new QQMusicError(
+        'ERR_INVALID_PAYLOAD',
+        '歌单 ID 与歌曲 mid 不能为空',
+        400,
+      );
+    }
+
+    const form = new URLSearchParams({
+      loginUin: session.uin,
+      hostUin: '0',
+      format: 'json',
+      inCharset: 'utf8',
+      outCharset: 'utf-8',
+      notice: '0',
+      platform: 'yqq.post',
+      needNewCode: '0',
+      uin: session.uin,
+      midlist: cleanMid,
+      typelist: '13',
+      dirid: String(dirId ?? cleanPlaylistId),
+      formsender: '4',
+      source: '153',
+      r2: '0',
+      r3: '1',
+      utf8: '1',
+      g_tk: String(calcGtk(session.qqmusicKey)),
+    });
+
+    try {
+      const resp = await this.http.post(
+        'https://c.y.qq.com/splcloud/fcgi-bin/fcg_music_add2songdir.fcg',
+        form,
+        {
+          headers: {
+            ...QQ_HEADERS,
+            'Content-Type': 'application/x-www-form-urlencoded',
+            Cookie: session.cookieString,
+            Referer: 'https://y.qq.com/',
+          },
+        },
+      );
+
+      const code = Number(resp.data?.code);
+      if (code === 1000 || code === -1000) {
+        throw new QQMusicError(
+          'ERR_QQ_AUTH_EXPIRED',
+          'QQ 音乐登录态已失效，请重新登录',
+          401,
+        );
+      }
+      if (code !== 0) {
+        const msg =
+          typeof resp.data?.msg === 'string' && resp.data.msg.trim()
+            ? resp.data.msg.trim()
+            : '收藏歌曲到歌单失败';
+        throw new QQMusicError('ERR_UPSTREAM_FAILED', msg, 502);
+      }
+
+      return {
+        added: true,
+        playlistId: cleanPlaylistId,
+        mid: cleanMid,
+      };
+    } catch (err) {
+      if (err instanceof QQMusicError) throw err;
+      throw new QQMusicError(
+        'ERR_UPSTREAM_FAILED',
+        '收藏歌曲到歌单失败',
         502,
       );
     }

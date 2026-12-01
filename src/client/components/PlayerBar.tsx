@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Disc3,
+  Heart,
   Loader2,
   Pause,
   Play,
@@ -9,7 +10,7 @@ import {
   Wifi,
   WifiOff,
 } from 'lucide-react';
-import type { PlaybackState } from '../../shared/types';
+import type { PlaybackState, Track } from '../../shared/types';
 import {
   computeTargetPositionSec,
   shouldSeekCorrection,
@@ -26,6 +27,7 @@ export interface PlayerBarProps {
   onSeek: (positionSec: number) => void;
   onNext: () => void;
   onTrackEnded: (queueId: string) => void;
+  onAddToPlaylist?: (track: Track) => void;
 }
 
 function formatTime(sec: number): string {
@@ -46,6 +48,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   onSeek,
   onNext,
   onTrackEnded,
+  onAddToPlaylist,
 }) => {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [displaySec, setDisplaySec] = useState<number>(0);
@@ -274,7 +277,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                 </div>
               )}
 
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-semibold text-slate-100">
                   {track ? track.title : '暂无播放歌曲'}
                 </p>
@@ -284,6 +287,18 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                     : '从右侧搜索或歌单点一首歌吧'}
                 </p>
               </div>
+
+              {track && onAddToPlaylist && (
+                <button
+                  type="button"
+                  onClick={() => onAddToPlaylist(track)}
+                  aria-label={`收藏 ${track.title} 到歌单`}
+                  title="收藏到歌单"
+                  className="shrink-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-500/15 hover:text-rose-400"
+                >
+                  <Heart className="h-4 w-4" />
+                </button>
+              )}
             </div>
 
             <div className="shrink-0 lg:hidden">{renderSyncBadge()}</div>

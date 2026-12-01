@@ -1,18 +1,26 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertCircle,
   Check,
   Copy,
+  Disc,
   Edit3,
   Headphones,
   Heart,
   ListMusic,
+  Loader2,
   LogIn,
+  RefreshCw,
   Search,
   Users,
   X,
 } from 'lucide-react';
-import type { ApiResponse, QQAuthStatus } from '../shared/types';
+import type {
+  ApiResponse,
+  PlaylistSummary,
+  QQAuthStatus,
+  Track,
+} from '../shared/types';
 import { PlayerBar } from './components/PlayerBar';
 import { QQAuthModal } from './components/QQAuthModal';
 import { QueuePanel } from './components/QueuePanel';
@@ -60,6 +68,17 @@ export default function App() {
 
   const [mobileTab, setMobileTab] = useState<MobileTab>('queue');
   const [copiedLink, setCopiedLink] = useState(false);
+
+  // Add-to-playlist modal state
+  const [favoriteTargetTrack, setFavoriteTargetTrack] = useState<Track | null>(null);
+  const [userPlaylists, setUserPlaylists] = useState<PlaylistSummary[]>([]);
+  const [playlistsLoading, setPlaylistsLoading] = useState(false);
+  const [playlistsError, setPlaylistsError] = useState<string | null>(null);
+  const [addingPlaylistId, setAddingPlaylistId] = useState<string | null>(null);
+  const [favoriteFeedback, setFavoriteFeedback] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
 
   const {
     playback,
@@ -166,6 +185,98 @@ export default function App() {
       window.setTimeout(() => setCopiedLink(false), 2000);
     } catch {
       // Ignore clipboard errors
+    }
+  };
+
+  const fetchUserPlaylists = useCallback(async (token: string) => {
+    setPlaylistsLoading(true);
+    setPlaylistsError(null);
+    try {
+      const res = await fetch('/api/qq/playlists', {
+        headers: { 'X-QQ-Session': token },
+      });
+      const json = (await res.json()) as ApiResponse<{
+        playlists: PlaylistSummary[];
+      }>;
+      if (!json.ok) {
+        setPlaylistsError(json.error.message || '获取歌单失败');
+        setUserPlaylists([]);
+      } else {
+        setUserPlaylists(json.data.playlists);
+      }
+    } catch {
+      setPlaylistsError('网络异常，无法读取歌单');
+      setUserPlaylists([]);
+    } finally {
+      setPlaylistsLoading(false);
+    }
+  }, []);
+
+  const handleRequestAddToPlaylist = (track: Track) => {
+    if (!sessionToken || !authStatus?.authenticated) {
+      setIsAuthModalOpen(true);
+      return;
+    }
+    setFavoriteTargetTrack(track);
+    setFavoriteFeedback(null);
+    void fetchUserPlaylists(sessionToken);
+  };
+
+  const handleConfirmAddToPlaylist = async (playlist: PlaylistSummary) => {
+    if (!favoriteTargetTrack || !sessionToken) return;
+    setAddingPlaylistId(playlist.id);
+    setFavoriteFeedback(null);
+    try {
+      const res = await fetch(
+        `/api/qq/playlists/${encodeURIComponent(playlist.id)}/tracks`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-QQ-Session': sessionToken,
+          },
+          body: JSON.stringify({
+            mid: favoriteTargetTrack.mid,
+            dirId: playlist.dirId,
+            id: favoriteTargetTrack.id,
+            title: favoriteTargetTrack.title,
+            artist: favoriteTargetTrack.artist,
+            album: favoriteTargetTrack.album,
+            coverUrl: favoriteTargetTrack.coverUrl,
+            durationSec: favoriteTargetTrack.durationSec,
+          }),
+        },
+      );
+      const json = (await res.json()) as ApiResponse<{
+        added: true;
+        playlistId: string;
+        mid: string;
+      }>;
+      if (!json.ok) {
+        setFavoriteFeedback({
+          type: 'error',
+          message: json.error.message || '收藏失败',
+        });
+      } else {
+        setFavoriteFeedback({
+          type: 'success',
+          message: `已将《${favoriteTargetTrack.title}》加入「${playlist.title}」`,
+        });
+        setUserPlaylists((prev) =>
+          prev.map((pl) =>
+            pl.id === playlist.id
+              ? { ...pl, songCount: pl.songCount + 1 }
+              : pl,
+          ),
+        );
+      }
+    } catch {
+      setFavoriteFeedback({
+        type: 'error',
+        message: '网络异常，收藏歌曲失败',
+      });
+    } finally {
+      setAddingPlaylistId(null);
     }
   };
 
@@ -357,6 +468,7 @@ export default function App() {
               currentItem={playback.currentItem}
               onRemove={removeQueueItem}
               onNext={next}
+              onAddToPlaylist={handleRequestAddToPlaylist}
             />
           </div>
           <div className="lg:col-span-7">
@@ -377,6 +489,7 @@ export default function App() {
               currentItem={playback.currentItem}
               onRemove={removeQueueItem}
               onNext={next}
+              onAddToPlaylist={handleRequestAddToPlaylist}
             />
           ) : (
             <SearchAndPlaylistPanel
@@ -403,7 +516,127 @@ export default function App() {
         onSeek={seek}
         onNext={next}
         onTrackEnded={trackEnded}
+        onAddToPlaylist={handleRequestAddToPlaylist}
       />
+
+      {/* Add to Playlist Modal */}
+      {favoriteTargetTrack && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl border border-slate-700/80 bg-slate-900 p-5 shadow-2xl">
+            <div className="mb-3 flex items-center justify-between">
+              <div className="min-w-0">
+                <h3 className="text-base font-semibold text-slate-100">
+                  选择要加入的歌单
+                </h3>
+                <p className="mt-0.5 truncate text-xs text-slate-400">
+                  {favoriteTargetTrack.title} · {favoriteTargetTrack.artist}
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {sessionToken && (
+                  <button
+                    type="button"
+                    disabled={playlistsLoading}
+                    onClick={() => void fetchUserPlaylists(sessionToken)}
+                    title="刷新歌单"
+                    aria-label="刷新歌单"
+                    className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-slate-100 disabled:opacity-50"
+                  >
+                    <RefreshCw
+                      className={`h-4 w-4 ${playlistsLoading ? 'animate-spin' : ''}`}
+                    />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setFavoriteTargetTrack(null)}
+                  aria-label="关闭收藏弹窗"
+                  className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-slate-100"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            {favoriteFeedback && (
+              <div
+                className={`mb-3 rounded-xl border px-3 py-2 text-xs ${
+                  favoriteFeedback.type === 'success'
+                    ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200'
+                    : 'border-rose-500/40 bg-rose-500/15 text-rose-200'
+                }`}
+              >
+                {favoriteFeedback.message}
+              </div>
+            )}
+
+            {playlistsLoading ? (
+              <div className="flex items-center justify-center py-10 text-slate-400">
+                <Loader2 className="mr-2 h-5 w-5 animate-spin text-emerald-400" />
+                <span className="text-sm">加载个人歌单中...</span>
+              </div>
+            ) : playlistsError ? (
+              <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 text-center">
+                <p className="text-xs text-rose-200">{playlistsError}</p>
+                {sessionToken && (
+                  <button
+                    type="button"
+                    onClick={() => void fetchUserPlaylists(sessionToken)}
+                    className="mt-2 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
+                  >
+                    重试
+                  </button>
+                )}
+              </div>
+            ) : userPlaylists.length === 0 ? (
+              <div className="py-10 text-center text-sm text-slate-400">
+                暂无可用个人歌单
+              </div>
+            ) : (
+              <ul className="flex max-h-72 flex-col gap-2 overflow-y-auto pr-1">
+                {userPlaylists.map((pl) => {
+                  const isAdding = addingPlaylistId === pl.id;
+                  return (
+                    <li key={pl.id}>
+                      <button
+                        type="button"
+                        disabled={Boolean(addingPlaylistId)}
+                        onClick={() => void handleConfirmAddToPlaylist(pl)}
+                        className="flex w-full items-center gap-3 rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 text-left transition hover:border-emerald-500/50 hover:bg-slate-800/80 disabled:opacity-60"
+                      >
+                        {pl.coverUrl ? (
+                          <img
+                            src={pl.coverUrl}
+                            alt={pl.title}
+                            className="h-10 w-10 shrink-0 rounded-lg object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-slate-800 text-emerald-400">
+                            <Disc className="h-5 w-5" />
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-medium text-slate-100">
+                            {pl.title}
+                          </p>
+                          <p className="text-xs text-slate-400">
+                            {pl.songCount} 首歌曲
+                          </p>
+                        </div>
+                        {isAdding ? (
+                          <Loader2 className="h-4 w-4 shrink-0 animate-spin text-emerald-400" />
+                        ) : (
+                          <Heart className="h-4 w-4 shrink-0 text-slate-400" />
+                        )}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* QQ Auth Modal */}
       <QQAuthModal

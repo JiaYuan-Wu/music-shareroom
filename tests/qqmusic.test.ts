@@ -522,3 +522,170 @@ describe('QQMusicAdapter.checkQrLogin (T06)', () => {
     expect(retryRes.status).toBe('PENDING');
   });
 });
+
+describe('POST /api/qq/playlists/:playlistId/tracks & QQMusicAdapter.addTrackToPlaylist (T07)', () => {
+  let sessionStore: SessionStore;
+  let mockAdapter: MockQQMusicAdapter;
+  let app: ReturnType<typeof createApp>['app'];
+
+  beforeEach(() => {
+    sessionStore = new SessionStore();
+    mockAdapter = new MockQQMusicAdapter();
+    ({ app } = createApp({
+      registerRoutes: (expressApp) => {
+        expressApp.use(
+          '/api/qq',
+          createQQMusicRouter({
+            adapter: mockAdapter,
+            sessionStore,
+            mockMode: true,
+          }),
+        );
+      },
+    }));
+  });
+
+  it('TC-01: 已登录用户将歌曲加入个人歌单后可在歌单曲目中查到', async () => {
+    const session = sessionStore.createSession({
+      cookieString: 'uin=o1008610086; qqmusic_key=mock_secret_key;',
+      uin: '1008610086',
+      qqmusicKey: 'mock_secret_key',
+      nickname: '测试用户',
+      authMode: 'cookie',
+    });
+
+    const addRes = await request(app)
+      .post('/api/qq/playlists/mock_pl_favorites/tracks')
+      .set('X-QQ-Session', session.sessionToken)
+      .send({ mid: 'mock_004' });
+
+    expect(addRes.status).toBe(200);
+    expect(addRes.body).toEqual({
+      ok: true,
+      data: {
+        added: true,
+        playlistId: 'mock_pl_favorites',
+        mid: 'mock_004',
+      },
+    });
+
+    const tracksRes = await request(app)
+      .get('/api/qq/playlists/mock_pl_favorites/tracks')
+      .set('X-QQ-Session', session.sessionToken);
+    expect(tracksRes.status).toBe(200);
+    expect(
+      tracksRes.body.data.tracks.some((t: { mid: string }) => t.mid === 'mock_004'),
+    ).toBe(true);
+
+    const playlistsRes = await request(app)
+      .get('/api/qq/playlists')
+      .set('X-QQ-Session', session.sessionToken);
+    const favPlaylist = playlistsRes.body.data.playlists.find(
+      (p: { id: string }) => p.id === 'mock_pl_favorites',
+    );
+    expect(favPlaylist?.songCount).toBe(4);
+  });
+
+  it('TC-02: 缺少 mid 返回 400 ERR_INVALID_PAYLOAD', async () => {
+    const session = sessionStore.createSession({
+      cookieString: 'uin=o1008610086; qqmusic_key=mock_secret_key;',
+      uin: '1008610086',
+      qqmusicKey: 'mock_secret_key',
+      authMode: 'cookie',
+    });
+
+    const res = await request(app)
+      .post('/api/qq/playlists/mock_pl_favorites/tracks')
+      .set('X-QQ-Session', session.sessionToken)
+      .send({ mid: '   ' });
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({
+      ok: false,
+      error: {
+        code: 'ERR_INVALID_PAYLOAD',
+        message: expect.any(String),
+      },
+    });
+  });
+
+  it('TC-03: 未登录（缺少有效 X-QQ-Session）返回 401 ERR_QQ_AUTH_REQUIRED', async () => {
+    const res = await request(app)
+      .post('/api/qq/playlists/mock_pl_favorites/tracks')
+      .send({ mid: 'mock_004' });
+
+    expect(res.status).toBe(401);
+    expect(res.body).toEqual({
+      ok: false,
+      error: {
+        code: 'ERR_QQ_AUTH_REQUIRED',
+        message: expect.any(String),
+      },
+    });
+  });
+
+  it('QQMusicAdapter.addTrackToPlaylist 正确提交表单并处理登录失效与上游异常', async () => {
+    const mockPost = vi
+      .fn()
+      .mockResolvedValueOnce({ data: { code: 0 } })
+      .mockResolvedValueOnce({ data: { code: 1000 } })
+      .mockResolvedValueOnce({ data: { code: -1, msg: 'upstream err' } });
+
+    const adapter = new QQMusicAdapter({
+      post: mockPost,
+    } as unknown as AxiosInstance);
+
+    const session: QQSessionData = {
+      sessionToken: 'tok_1',
+      cookieString: 'uin=o123456; qqmusic_key=secret_key;',
+      uin: '123456',
+      qqmusicKey: 'secret_key',
+      authMode: 'cookie',
+      createdAt: Date.now(),
+    };
+
+    const okRes = await adapter.addTrackToPlaylist(
+      'diss_999',
+      { mid: '0039MnYb0qxYhV' },
+      session,
+      201,
+    );
+    expect(okRes).toEqual({
+      added: true,
+      playlistId: 'diss_999',
+      mid: '0039MnYb0qxYhV',
+    });
+
+    expect(mockPost).toHaveBeenNthCalledWith(
+      1,
+      'https://c.y.qq.com/splcloud/fcgi-bin/fcg_music_add2songdir.fcg',
+      expect.any(URLSearchParams),
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Cookie: session.cookieString,
+          Referer: 'https://y.qq.com/',
+        }),
+      }),
+    );
+    const form = mockPost.mock.calls[0][1] as URLSearchParams;
+    expect(form.get('midlist')).toBe('0039MnYb0qxYhV');
+    expect(form.get('dirid')).toBe('201');
+    expect(form.get('uin')).toBe('123456');
+
+    await expect(
+      adapter.addTrackToPlaylist('diss_999', { mid: '0039MnYb0qxYhV' }, session),
+    ).rejects.toMatchObject({
+      name: 'QQMusicError',
+      code: 'ERR_QQ_AUTH_EXPIRED',
+      statusCode: 401,
+    });
+
+    await expect(
+      adapter.addTrackToPlaylist('diss_999', { mid: '0039MnYb0qxYhV' }, session),
+    ).rejects.toMatchObject({
+      name: 'QQMusicError',
+      code: 'ERR_UPSTREAM_FAILED',
+      statusCode: 502,
+    });
+  });
+});

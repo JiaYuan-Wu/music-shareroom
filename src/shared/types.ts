@@ -40,6 +40,7 @@ export interface RoomSnapshot {
 
 export interface PlaylistSummary {
   id: string;                   // 歌单 disstid / dirid
+  dirId?: number;               // QQ 音乐自建歌单目录 ID（用于加歌接口）
   title: string;
   coverUrl?: string;
   songCount: number;

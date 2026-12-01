@@ -25,6 +25,7 @@
 | 2026-12-01 | `T04` | `src/server/app.ts, src/server/index.ts, tests/e2e.test.ts, README.md, .env.example` | createApp(options?: CreateAppOptions) 默认挂载 /api/qq 与 dist/client SPA 回退；server 入口监听 HOST:PORT 并输出局域网访问地址 |
 | 2026-12-01 | `T05` | `src/server/qqmusic/adapter.ts, tests/qqmusic.test.ts` | QQMusicAdapter.search(keyword: string, limit?: number): Promise<Track[]> |
 | 2026-12-01 | `T06` | `src/server/qqmusic/adapter.ts, tests/qqmusic.test.ts` | QQMusicAdapter.checkQrLogin(qrKey: string): Promise<QRLoginStatusResult> |
+| 2026-12-01 | `T07` | `src/shared/types.ts, src/server/qqmusic/types.ts, src/server/qqmusic/adapter.ts, src/server/qqmusic/mockAdapter.ts, src/server/qqmusic/router.ts, src/client/components/PlayerBar.tsx, src/client/components/QueuePanel.tsx, src/client/App.tsx, tests/qqmusic.test.ts` | POST /api/qq/playlists/:playlistId/tracks + IQQMusicAdapter.addTrackToPlaylist + PlaylistSummary.dirId + PlayerBar/QueuePanel 收藏到歌单交互弹窗 |
 <!-- MAP-TABLE-END -->
 
 ## 三、关键约定

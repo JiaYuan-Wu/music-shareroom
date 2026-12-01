@@ -64,6 +64,20 @@ export interface IQQMusicAdapter {
     playlistId: string,
     session?: QQSessionData,
   ): Promise<Track[]>;
+  addTrackToPlaylist(
+    playlistId: string,
+    track: {
+      mid: string;
+      id?: number;
+      title?: string;
+      artist?: string;
+      album?: string;
+      coverUrl?: string;
+      durationSec?: number;
+    },
+    session: QQSessionData,
+    dirId?: number,
+  ): Promise<{ added: true; playlistId: string; mid: string }>;
   resolvePlayUrl(
     mid: string,
     session?: QQSessionData,

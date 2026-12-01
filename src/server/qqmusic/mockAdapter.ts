@@ -114,6 +114,12 @@ export class MockQQMusicAdapter implements IQQMusicAdapter {
     string,
     { polls: number; forcedState?: QRLoginState }
   >();
+  private readonly extraTracks = new Map<string, Track>();
+  private readonly playlists: Array<PlaylistSummary & { trackMids: string[] }> =
+    MOCK_PLAYLISTS.map((pl) => ({
+      ...pl,
+      trackMids: [...pl.trackMids],
+    }));
 
   setQrState(qrKey: string, state: QRLoginState): void {
     const existing = this.qrStates.get(qrKey) ?? { polls: 0 };
@@ -204,18 +210,94 @@ export class MockQQMusicAdapter implements IQQMusicAdapter {
   }
 
   async getUserPlaylists(_session: QQSessionData): Promise<PlaylistSummary[]> {
-    return MOCK_PLAYLISTS.map(({ trackMids: _mids, ...summary }) => summary);
+    return this.playlists.map(({ trackMids: _mids, ...summary }) => ({
+      ...summary,
+    }));
   }
 
   async getPlaylistTracks(
     playlistId: string,
     _session?: QQSessionData,
   ): Promise<Track[]> {
-    const pl = MOCK_PLAYLISTS.find((p) => p.id === playlistId);
+    const pl = this.playlists.find((p) => p.id === playlistId);
     if (!pl) {
       return MOCK_TRACKS.slice(0, 2);
     }
-    return MOCK_TRACKS.filter((t) => pl.trackMids.includes(t.mid));
+    const trackMap = new Map<string, Track>();
+    for (const track of MOCK_TRACKS) {
+      trackMap.set(track.mid, track);
+    }
+    for (const [mid, track] of this.extraTracks) {
+      trackMap.set(mid, track);
+    }
+    return pl.trackMids
+      .map((mid) => trackMap.get(mid))
+      .filter((t): t is Track => Boolean(t));
+  }
+
+  async addTrackToPlaylist(
+    playlistId: string,
+    track: {
+      mid: string;
+      id?: number;
+      title?: string;
+      artist?: string;
+      album?: string;
+      coverUrl?: string;
+      durationSec?: number;
+    },
+    _session: QQSessionData,
+    dirId?: number,
+  ): Promise<{ added: true; playlistId: string; mid: string }> {
+    const cleanPlaylistId = playlistId.trim();
+    const cleanMid = track.mid.trim();
+    if (!cleanPlaylistId || !cleanMid) {
+      throw new QQMusicError(
+        'ERR_INVALID_PAYLOAD',
+        '歌单 ID 与歌曲 mid 不能为空',
+        400,
+      );
+    }
+
+    const pl = this.playlists.find(
+      (p) =>
+        p.id === cleanPlaylistId ||
+        (dirId !== undefined && p.dirId === dirId),
+    );
+    if (!pl) {
+      throw new QQMusicError(
+        'ERR_INVALID_PAYLOAD',
+        '目标歌单不存在',
+        400,
+      );
+    }
+
+    if (
+      !MOCK_TRACKS.some((t) => t.mid === cleanMid) &&
+      !this.extraTracks.has(cleanMid)
+    ) {
+      this.extraTracks.set(cleanMid, {
+        mid: cleanMid,
+        id: track.id,
+        title: track.title?.trim() || `Mock歌曲 ${cleanMid}`,
+        artist: track.artist?.trim() || '未知歌手',
+        album: track.album,
+        coverUrl: track.coverUrl,
+        durationSec: track.durationSec ?? 0,
+        source: 'mock',
+      });
+    }
+
+    if (!pl.trackMids.includes(cleanMid)) {
+      pl.trackMids.push(cleanMid);
+      pl.songCount = pl.trackMids.length;
+    }
+
+    return {
+      added: true,
+      playlistId: cleanPlaylistId,
+      mid: cleanMid,
+    };
   }
 
   async resolvePlayUrl(

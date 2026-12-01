@@ -2,6 +2,12 @@
 
 > 按时间倒序记录。每次有效开发、排障或 `collect` 归档收尾时追加一条，确保任何新打开的 Agent 都能快速回溯脉络。
 
+## 2026-12-01 10:47 | Agent: Sub-Agent (T07) | 归档 支持已登录用户将喜欢的歌曲加入个人歌单
+- **改动摘要**：交付文件 `src/shared/types.ts, src/server/qqmusic/types.ts, src/server/qqmusic/adapter.ts, src/server/qqmusic/mockAdapter.ts, src/server/qqmusic/router.ts, src/client/components/PlayerBar.tsx, src/client/components/QueuePanel.tsx, src/client/App.tsx, tests/qqmusic.test.ts`；对外接口：POST /api/qq/playlists/:playlistId/tracks + IQQMusicAdapter.addTrackToPlaylist + PlaylistSummary.dirId + PlayerBar/QueuePanel 收藏到歌单交互弹窗
+- **交接与坑点备注**：QQ 音乐自建歌单加歌接口 fcg_music_add2songdir.fcg 使用 dirid（优先取歌单 dirId，回落 playlistId）与 midlist，已登录会话缺失返回 401 ERR_QQ_AUTH_REQUIRED，上游返回 code 1000/-1000 映射为 401 ERR_QQ_AUTH_EXPIRED。
+- **验证结果**：门禁 3 白名单与门禁 4 erify_cmd 实测通过，已 Squash 合并至 `main`。
+- **遗留 / 下一步**：主会话执行 orchestrate.ps1 collect T07 校验并合并归档。
+
 ## 2026-12-01 10:37 | Agent: Sub-Agent (T06) | 归档 修复 QQ 扫码登录换取 qqmusic_key 链路
 - **改动摘要**：交付文件 `src/server/qqmusic/adapter.ts, tests/qqmusic.test.ts`；对外接口：QQMusicAdapter.checkQrLogin(qrKey: string): Promise<QRLoginStatusResult>
 - **交接与坑点备注**：QQ 扫码确认 code=0 后，check_sig 仅下发 p_skey/skey，需使用 calcGtk(p_skey||skey) 向 graph.qq.com/oauth2.0/authorize 申请 code，再调用 u.y.qq.com/cgi-bin/musicu.fcg 的 QQConnectLogin.LoginServer.QQLogin 换取 qqmusic_key/qm_keyst；且 qrKey 必须在换取成功后才删除，避免失败后误报过期。

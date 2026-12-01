@@ -2,7 +2,7 @@
 task_id: T07
 title: 支持已登录用户将喜欢的歌曲加入个人歌单
 wave: 6
-status: READY
+status: ARCHIVED
 branch: feat/T07-add-to-playlist
 ---
 
@@ -49,14 +49,24 @@ branch: feat/T07-add-to-playlist
 <!-- HANDOVER-START -->
 ```json
 {
-  "status": "PENDING",
-  "mve_passed": false,
-  "delivered_files": [],
-  "public_interface": "",
-  "mve_evidence": "",
+  "status": "READY_FOR_MERGE",
+  "mve_passed": true,
+  "delivered_files": [
+    "src/shared/types.ts",
+    "src/server/qqmusic/types.ts",
+    "src/server/qqmusic/adapter.ts",
+    "src/server/qqmusic/mockAdapter.ts",
+    "src/server/qqmusic/router.ts",
+    "src/client/components/PlayerBar.tsx",
+    "src/client/components/QueuePanel.tsx",
+    "src/client/App.tsx",
+    "tests/qqmusic.test.ts"
+  ],
+  "public_interface": "POST /api/qq/playlists/:playlistId/tracks + IQQMusicAdapter.addTrackToPlaylist + PlaylistSummary.dirId + PlayerBar/QueuePanel 收藏到歌单交互弹窗",
+  "mve_evidence": "npx.cmd tsc --noEmit 通过；npm.cmd run build:client 构建成功；npx.cmd vitest run 4 files / 32 tests 全部通过（含 T07 TC-01~TC-03 及 QQMusicAdapter.addTrackToPlaylist 单测）。",
   "blockers": "",
-  "next_action": "",
-  "context_notes": ""
+  "next_action": "主会话执行 orchestrate.ps1 collect T07 校验并合并归档。",
+  "context_notes": "QQ 音乐自建歌单加歌接口 fcg_music_add2songdir.fcg 使用 dirid（优先取歌单 dirId，回落 playlistId）与 midlist，已登录会话缺失返回 401 ERR_QQ_AUTH_REQUIRED，上游返回 code 1000/-1000 映射为 401 ERR_QQ_AUTH_EXPIRED。"
 }
 ```
 <!-- HANDOVER-END -->
