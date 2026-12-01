@@ -22,6 +22,8 @@ branch: feat/T10-netease-e2e
   ],
   "whitelist": [
     "src/server/app.ts",
+    "src/server/wsHub.ts",
+    "src/server/roomManager.ts",
     "tests/e2e.test.ts"
   ],
   "verify_cmd": "npm.cmd run build:client && npx.cmd vitest run"
