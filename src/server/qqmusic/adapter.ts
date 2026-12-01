@@ -39,6 +39,20 @@ function calcPtqrToken(qrsig: string): number {
   return 2147483647 & e;
 }
 
+function calcGtk(skey: string): number {
+  let hash = 5381;
+  for (let i = 0; i < skey.length; i += 1) {
+    hash += (hash << 5) + skey.charCodeAt(i);
+  }
+  return hash & 0x7fffffff;
+}
+
+function serializeCookieMap(cookieMap: Map<string, string>): string {
+  return Array.from(cookieMap.entries())
+    .map(([k, v]) => `${k}=${v}`)
+    .join('; ');
+}
+
 function extractCookieMap(cookieStr: string): Map<string, string> {
   const map = new Map<string, string>();
   for (const part of cookieStr.split(';')) {
@@ -334,11 +348,10 @@ export class QQMusicAdapter implements IQQMusicAdapter {
         return { status: 'REFUSED' };
       }
       if (code === '0') {
-        this.qrSessions.delete(qrKey);
         const cookieMap = new Map<string, string>();
         mergeSetCookies(
           cookieMap,
-          resp.headers['set-cookie'] as string[] | undefined,
+          resp.headers?.['set-cookie'] as string[] | undefined,
         );
 
         if (jumpUrl) {
@@ -347,20 +360,116 @@ export class QQMusicAdapter implements IQQMusicAdapter {
             validateStatus: (s) => s >= 200 && s < 400,
             headers: {
               ...QQ_HEADERS,
-              Cookie: Array.from(cookieMap.entries())
-                .map(([k, v]) => `${k}=${v}`)
-                .join('; '),
+              Cookie: serializeCookieMap(cookieMap),
             },
           });
           mergeSetCookies(
             cookieMap,
-            jumpResp.headers['set-cookie'] as string[] | undefined,
+            jumpResp.headers?.['set-cookie'] as string[] | undefined,
           );
         }
 
-        const cookieStr = Array.from(cookieMap.entries())
-          .map(([k, v]) => `${k}=${v}`)
-          .join('; ');
+        if (!cookieMap.get('qqmusic_key') && !cookieMap.get('qm_keyst')) {
+          const pSkey = cookieMap.get('p_skey') ?? cookieMap.get('skey') ?? '';
+          const form = new URLSearchParams({
+            response_type: 'code',
+            client_id: '100497308',
+            redirect_uri:
+              'https://y.qq.com/portal/wx_redirect.html?login_type=1&surl=https://y.qq.com/',
+            scope: 'get_user_info,get_app_friends',
+            state: 'state',
+            switch: '',
+            from_ptlogin: '1',
+            src: '1',
+            update_auth: '1',
+            openapi: '80901010',
+            g_tk: String(calcGtk(pSkey)),
+            auth_time: String(Date.now()),
+            ui: randomUUID(),
+          });
+
+          const authResp = await this.http.post(
+            'https://graph.qq.com/oauth2.0/authorize',
+            form,
+            {
+              maxRedirects: 0,
+              validateStatus: (s) => s >= 200 && s < 400,
+              headers: {
+                ...QQ_HEADERS,
+                Cookie: serializeCookieMap(cookieMap),
+                Referer: 'https://xui.ptlogin2.qq.com/',
+              },
+            },
+          );
+          mergeSetCookies(
+            cookieMap,
+            authResp.headers?.['set-cookie'] as string[] | undefined,
+          );
+
+          const location = String(authResp.headers?.location ?? '');
+          let authCode = '';
+          if (location) {
+            try {
+              authCode =
+                new URL(location, 'https://y.qq.com').searchParams.get('code') ??
+                '';
+            } catch {
+              const codeMatch = location.match(/[?&]code=([^&]+)/);
+              authCode = codeMatch ? decodeURIComponent(codeMatch[1]) : '';
+            }
+          }
+
+          if (authCode) {
+            const loginResp = await this.http.post(
+              'https://u.y.qq.com/cgi-bin/musicu.fcg',
+              {
+                comm: {
+                  g_tk: 5381,
+                  platform: 'yqq',
+                  format: 'json',
+                  ct: 24,
+                  cv: 0,
+                },
+                req: {
+                  module: 'QQConnectLogin.LoginServer',
+                  method: 'QQLogin',
+                  param: { code: authCode },
+                },
+              },
+              {
+                headers: {
+                  ...QQ_HEADERS,
+                  Cookie: serializeCookieMap(cookieMap),
+                },
+              },
+            );
+            mergeSetCookies(
+              cookieMap,
+              loginResp.headers?.['set-cookie'] as string[] | undefined,
+            );
+
+            const loginData = loginResp.data?.req?.data;
+            if (loginData?.musickey) {
+              const musicKey = String(loginData.musickey);
+              cookieMap.set('qqmusic_key', musicKey);
+              cookieMap.set('qm_keyst', musicKey);
+            }
+            if (loginData?.musicid && !cookieMap.get('uin')) {
+              cookieMap.set('uin', String(loginData.musicid));
+            }
+          }
+        }
+
+        if (!cookieMap.get('qqmusic_key') && !cookieMap.get('qm_keyst')) {
+          throw new QQMusicError(
+            'ERR_UPSTREAM_FAILED',
+            'QQ 扫码已确认，但换取 QQ 音乐凭证失败，请改用“粘贴 Cookie 登录”',
+            502,
+          );
+        }
+
+        this.qrSessions.delete(qrKey);
+        const cookieStr = serializeCookieMap(cookieMap);
         const parsed = parseQQCookieString(cookieStr);
         return {
           status: 'CONFIRMED',

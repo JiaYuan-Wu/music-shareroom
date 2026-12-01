@@ -2,7 +2,7 @@
 task_id: T06
 title: 修复 QQ 扫码登录换取 qqmusic_key 链路
 wave: 5
-status: READY
+status: ARCHIVED
 branch: fix/T06-qr-login
 ---
 
@@ -42,14 +42,17 @@ branch: fix/T06-qr-login
 <!-- HANDOVER-START -->
 ```json
 {
-  "status": "PENDING",
-  "mve_passed": false,
-  "delivered_files": [],
-  "public_interface": "",
-  "mve_evidence": "",
+  "status": "READY_FOR_MERGE",
+  "mve_passed": true,
+  "delivered_files": [
+    "src/server/qqmusic/adapter.ts",
+    "tests/qqmusic.test.ts"
+  ],
+  "public_interface": "QQMusicAdapter.checkQrLogin(qrKey: string): Promise<QRLoginStatusResult>",
+  "mve_evidence": "npx.cmd vitest run tests/qqmusic.test.ts 16/16 tests passed (exit code 0)",
   "blockers": "",
-  "next_action": "",
-  "context_notes": ""
+  "next_action": "主会话运行 orchestrate.ps1 collect T06 完成门禁校验与合入 main",
+  "context_notes": "QQ 扫码确认 code=0 后，check_sig 仅下发 p_skey/skey，需使用 calcGtk(p_skey||skey) 向 graph.qq.com/oauth2.0/authorize 申请 code，再调用 u.y.qq.com/cgi-bin/musicu.fcg 的 QQConnectLogin.LoginServer.QQLogin 换取 qqmusic_key/qm_keyst；且 qrKey 必须在换取成功后才删除，避免失败后误报过期。"
 }
 ```
 <!-- HANDOVER-END -->

@@ -2,6 +2,12 @@
 
 > 按时间倒序记录。每次有效开发、排障或 `collect` 归档收尾时追加一条，确保任何新打开的 Agent 都能快速回溯脉络。
 
+## 2026-12-01 10:37 | Agent: Sub-Agent (T06) | 归档 修复 QQ 扫码登录换取 qqmusic_key 链路
+- **改动摘要**：交付文件 `src/server/qqmusic/adapter.ts, tests/qqmusic.test.ts`；对外接口：QQMusicAdapter.checkQrLogin(qrKey: string): Promise<QRLoginStatusResult>
+- **交接与坑点备注**：QQ 扫码确认 code=0 后，check_sig 仅下发 p_skey/skey，需使用 calcGtk(p_skey||skey) 向 graph.qq.com/oauth2.0/authorize 申请 code，再调用 u.y.qq.com/cgi-bin/musicu.fcg 的 QQConnectLogin.LoginServer.QQLogin 换取 qqmusic_key/qm_keyst；且 qrKey 必须在换取成功后才删除，避免失败后误报过期。
+- **验证结果**：门禁 3 白名单与门禁 4 erify_cmd 实测通过，已 Squash 合并至 `main`。
+- **遗留 / 下一步**：主会话运行 orchestrate.ps1 collect T06 完成门禁校验与合入 main
+
 ## 2026-12-01 10:34 | Agent: Sub-Agent (T05) | 归档 修复 QQ 音乐真实搜索接口返回空列表
 - **改动摘要**：交付文件 `src/server/qqmusic/adapter.ts, tests/qqmusic.test.ts`；对外接口：QQMusicAdapter.search(keyword: string, limit?: number): Promise<Track[]>
 - **交接与坑点备注**：QQMusicAdapter.search 已切换为 GET https://c.y.qq.com/soso/fcgi-bin/client_search_cp (format=json&new_json=1)，从 resp.data?.data?.song?.list 读取歌曲列表。

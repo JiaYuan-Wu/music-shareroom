@@ -351,3 +351,174 @@ describe('QQMusicAdapter.search (T05)', () => {
     }
   });
 });
+
+describe('QQMusicAdapter.checkQrLogin (T06)', () => {
+  it('TC-01: 扫码确认后依次完成 check_sig、oauth2.0/authorize 与 QQLogin 换取 qqmusic_key', async () => {
+    const mockGet = vi
+      .fn()
+      // 1. initQrLogin -> ptqrshow
+      .mockResolvedValueOnce({
+        data: Buffer.from('fake_png'),
+        headers: {
+          'set-cookie': ['qrsig=mock_qrsig_value; Path=/; Domain=qq.com'],
+        },
+      })
+      // 2. checkQrLogin -> ptqrlogin (code=0)
+      .mockResolvedValueOnce({
+        data: "ptuiCB('0','0','https://ssl.ptlogin2.qq.com/check_sig?pttype=1','0','登录成功！','测试用户')",
+        headers: {
+          'set-cookie': ['uin=o123456789; Path=/', 'skey=@abc123; Path=/'],
+        },
+      })
+      // 3. check_sig jumpUrl
+      .mockResolvedValueOnce({
+        data: '',
+        headers: {
+          'set-cookie': ['p_skey=mock_p_skey_val; Path=/; Domain=graph.qq.com'],
+        },
+      });
+
+    const mockPost = vi
+      .fn()
+      // 4. oauth2.0/authorize
+      .mockResolvedValueOnce({
+        data: '',
+        headers: {
+          location: 'https://y.qq.com/portal/wx_redirect.html?code=OAUTH_CODE_999&state=state',
+        },
+      })
+      // 5. u.y.qq.com/cgi-bin/musicu.fcg (QQConnectLogin.LoginServer.QQLogin)
+      .mockResolvedValueOnce({
+        data: {
+          code: 0,
+          req: {
+            code: 0,
+            data: {
+              musickey: 'qqmusic_secret_key_888',
+              musicid: 123456789,
+            },
+          },
+        },
+        headers: {},
+      });
+
+    const adapter = new QQMusicAdapter({
+      get: mockGet,
+      post: mockPost,
+    } as unknown as AxiosInstance);
+
+    const { qrKey } = await adapter.initQrLogin();
+    const result = await adapter.checkQrLogin(qrKey);
+
+    expect(result).toEqual({
+      status: 'CONFIRMED',
+      cookieData: {
+        uin: '123456789',
+        qqmusicKey: 'qqmusic_secret_key_888',
+        cookieString: expect.stringContaining('qqmusic_key=qqmusic_secret_key_888'),
+        nickname: '测试用户',
+      },
+    });
+
+    expect(mockGet).toHaveBeenCalledTimes(3);
+    expect(mockGet).toHaveBeenNthCalledWith(
+      3,
+      'https://ssl.ptlogin2.qq.com/check_sig?pttype=1',
+      expect.objectContaining({
+        maxRedirects: 0,
+      }),
+    );
+
+    expect(mockPost).toHaveBeenCalledTimes(2);
+    expect(mockPost).toHaveBeenNthCalledWith(
+      1,
+      'https://graph.qq.com/oauth2.0/authorize',
+      expect.any(URLSearchParams),
+      expect.objectContaining({
+        maxRedirects: 0,
+        headers: expect.objectContaining({
+          Referer: 'https://xui.ptlogin2.qq.com/',
+          Cookie: expect.stringContaining('p_skey=mock_p_skey_val'),
+        }),
+      }),
+    );
+    const formArg = mockPost.mock.calls[0][1] as URLSearchParams;
+    expect(formArg.get('client_id')).toBe('100497308');
+    expect(formArg.get('g_tk')).toMatch(/^\d+$/);
+
+    expect(mockPost).toHaveBeenNthCalledWith(
+      2,
+      'https://u.y.qq.com/cgi-bin/musicu.fcg',
+      expect.objectContaining({
+        req: {
+          module: 'QQConnectLogin.LoginServer',
+          method: 'QQLogin',
+          param: { code: 'OAUTH_CODE_999' },
+        },
+      }),
+      expect.any(Object),
+    );
+
+    // 成功后 qrKey 应被清理，再次查询返回 EXPIRED
+    const afterSuccess = await adapter.checkQrLogin(qrKey);
+    expect(afterSuccess.status).toBe('EXPIRED');
+  });
+
+  it('TC-02: 不存在的 qrKey 返回 EXPIRED', async () => {
+    const mockGet = vi.fn();
+    const adapter = new QQMusicAdapter({ get: mockGet } as unknown as AxiosInstance);
+
+    const result = await adapter.checkQrLogin('non_existent_qr_key');
+    expect(result).toEqual({
+      status: 'EXPIRED',
+      message: '二维码已失效或不存在',
+    });
+    expect(mockGet).not.toHaveBeenCalled();
+  });
+
+  it('TC-03: 换取 qqmusic_key 失败抛出 ERR_UPSTREAM_FAILED 且不提前删除 qrKey', async () => {
+    const mockGet = vi
+      .fn()
+      .mockResolvedValueOnce({
+        data: Buffer.from('fake_png'),
+        headers: { 'set-cookie': ['qrsig=mock_qrsig_value'] },
+      })
+      .mockResolvedValueOnce({
+        data: "ptuiCB('0','0','https://ssl.ptlogin2.qq.com/check_sig','0','登录成功！','用户')",
+        headers: { 'set-cookie': ['uin=o123456789', 'p_skey=mock_p_skey'] },
+      })
+      .mockResolvedValueOnce({
+        data: '',
+        headers: {},
+      })
+      // 第二次轮询验证 qrKey 未被提前删除
+      .mockResolvedValueOnce({
+        data: "ptuiCB('66','','','','','')",
+        headers: {},
+      });
+
+    const mockPost = vi.fn().mockResolvedValueOnce({
+      data: '',
+      headers: {
+        // 缺少 location / code，导致无法换取 qqmusic_key
+      },
+    });
+
+    const adapter = new QQMusicAdapter({
+      get: mockGet,
+      post: mockPost,
+    } as unknown as AxiosInstance);
+
+    const { qrKey } = await adapter.initQrLogin();
+
+    await expect(adapter.checkQrLogin(qrKey)).rejects.toMatchObject({
+      name: 'QQMusicError',
+      code: 'ERR_UPSTREAM_FAILED',
+      statusCode: 502,
+    });
+
+    // qrKey 不应被提前删除，再次调用不应误报 EXPIRED
+    const retryRes = await adapter.checkQrLogin(qrKey);
+    expect(retryRes.status).toBe('PENDING');
+  });
+});

@@ -24,6 +24,7 @@
 | 2026-12-01 | `T02` | `src/server/qqmusic/types.ts, src/server/qqmusic/sessionStore.ts, src/server/qqmusic/adapter.ts, src/server/qqmusic/mockAdapter.ts, src/server/qqmusic/router.ts, tests/qqmusic.test.ts` | createQQMusicRouter(options?), QQMusicAdapter, MockQQMusicAdapter, SessionStore, QQMusicError, IQQMusicAdapter |
 | 2026-12-01 | `T04` | `src/server/app.ts, src/server/index.ts, tests/e2e.test.ts, README.md, .env.example` | createApp(options?: CreateAppOptions) 默认挂载 /api/qq 与 dist/client SPA 回退；server 入口监听 HOST:PORT 并输出局域网访问地址 |
 | 2026-12-01 | `T05` | `src/server/qqmusic/adapter.ts, tests/qqmusic.test.ts` | QQMusicAdapter.search(keyword: string, limit?: number): Promise<Track[]> |
+| 2026-12-01 | `T06` | `src/server/qqmusic/adapter.ts, tests/qqmusic.test.ts` | QQMusicAdapter.checkQrLogin(qrKey: string): Promise<QRLoginStatusResult> |
 <!-- MAP-TABLE-END -->
 
 ## 三、关键约定
