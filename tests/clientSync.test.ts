@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { PlaybackState, QueueItem } from '../src/shared/types';
+import type { PlaybackState, QueueItem, Track } from '../src/shared/types';
 import {
   computeTargetPositionSec,
   parseRoomIdFromPath,
   shouldSeekCorrection,
 } from '../src/client/hooks/useRoomSync';
+import { buildStreamUrl } from '../src/client/components/PlayerBar';
 
 function makeQueueItem(durationSec: number): QueueItem {
   return {
@@ -108,5 +109,67 @@ describe('clientSync clock & seek helpers', () => {
     expect(parseRoomIdFromPath('/')).toBe('main');
     expect(parseRoomIdFromPath('/room/jazz-lounge')).toBe('jazz-lounge');
     expect(parseRoomIdFromPath('/room/%E5%A4%9C%E6%9B%B2/')).toBe('夜曲');
+  });
+});
+
+describe('buildStreamUrl', () => {
+  it('TC-01: routes qq and netease tracks to their respective stream endpoints with matching session tokens', () => {
+    const qqTrack: Track = {
+      mid: 'qq-001',
+      title: 'QQ Song',
+      artist: 'Artist A',
+      durationSec: 210,
+      source: 'qq',
+    };
+    const neteaseTrack: Track = {
+      mid: '186016',
+      title: 'Netease Song',
+      artist: 'Artist B',
+      durationSec: 245,
+      source: 'netease',
+    };
+
+    expect(
+      buildStreamUrl(qqTrack, {
+        qqSessionToken: 'qq_tok_123',
+        neteaseSessionToken: 'ne_tok_456',
+      }),
+    ).toBe('/api/qq/stream/qq-001?session=qq_tok_123');
+
+    expect(
+      buildStreamUrl(neteaseTrack, {
+        qqSessionToken: 'qq_tok_123',
+        neteaseSessionToken: 'ne_tok_456',
+      }),
+    ).toBe('/api/netease/stream/186016?session=ne_tok_456');
+  });
+
+  it('TC-02: omits session query when token is absent and returns null for null/empty track', () => {
+    const neteaseTrack: Track = {
+      mid: 'ne/special 1',
+      title: 'Special',
+      artist: 'Artist',
+      durationSec: 180,
+      source: 'netease',
+    };
+    const qqTrack: Track = {
+      mid: 'qq-002',
+      title: 'QQ No Token',
+      artist: 'Artist',
+      durationSec: 180,
+      source: 'qq',
+    };
+
+    expect(buildStreamUrl(neteaseTrack, {})).toBe('/api/netease/stream/ne%2Fspecial%201');
+    expect(buildStreamUrl(qqTrack, { qqSessionToken: null, neteaseSessionToken: 'ne_only' })).toBe(
+      '/api/qq/stream/qq-002',
+    );
+    expect(buildStreamUrl(null, { qqSessionToken: 'qq_tok', neteaseSessionToken: 'ne_tok' })).toBeNull();
+    expect(
+      buildStreamUrl(
+        { ...qqTrack, mid: '' },
+        { qqSessionToken: 'qq_tok', neteaseSessionToken: 'ne_tok' },
+      ),
+    ).toBeNull();
   });
 });

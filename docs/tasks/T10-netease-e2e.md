@@ -1,8 +1,8 @@
----
+﻿---
 task_id: T10
 title: 挂载网易云路由与双平台全量端到端回归测试
 wave: 3
-status: WAITING
+status: READY
 branch: feat/T10-netease-e2e
 ---
 
@@ -56,3 +56,4 @@ branch: feat/T10-netease-e2e
 }
 ```
 <!-- HANDOVER-END -->
+

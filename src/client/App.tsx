@@ -10,6 +10,7 @@ import {
   ListMusic,
   Loader2,
   LogIn,
+  LogOut,
   RefreshCw,
   Search,
   Users,
@@ -17,10 +18,12 @@ import {
 } from 'lucide-react';
 import type {
   ApiResponse,
+  NeteaseAuthStatus,
   PlaylistSummary,
   QQAuthStatus,
   Track,
 } from '../shared/types';
+import { NeteaseAuthModal } from './components/NeteaseAuthModal';
 import { PlayerBar } from './components/PlayerBar';
 import { QQAuthModal } from './components/QQAuthModal';
 import { QueuePanel } from './components/QueuePanel';
@@ -31,9 +34,10 @@ import {
 import { parseRoomIdFromPath, useRoomSync } from './hooks/useRoomSync';
 
 const SESSION_TOKEN_KEY = 'qq_session_token';
+const NETEASE_SESSION_TOKEN_KEY = 'netease_session_token';
 const NICKNAME_KEY = 'shareroom_nickname';
 
-type MobileTab = 'queue' | 'search' | 'playlists';
+type MobileTab = 'queue' | 'search' | 'playlists' | 'netease';
 
 function getInitialNickname(): string {
   try {
@@ -46,9 +50,9 @@ function getInitialNickname(): string {
   return `听友_${randomSuffix}`;
 }
 
-function getInitialSessionToken(): string | null {
+function getInitialSessionToken(key: string): string | null {
   try {
-    return window.sessionStorage.getItem(SESSION_TOKEN_KEY);
+    return window.sessionStorage.getItem(key);
   } catch {
     return null;
   }
@@ -62,9 +66,17 @@ export default function App() {
   const [editingNickname, setEditingNickname] = useState(false);
   const [nicknameDraft, setNicknameDraft] = useState(nickname);
 
-  const [sessionToken, setSessionToken] = useState<string | null>(getInitialSessionToken);
+  const [sessionToken, setSessionToken] = useState<string | null>(() =>
+    getInitialSessionToken(SESSION_TOKEN_KEY),
+  );
   const [authStatus, setAuthStatus] = useState<QQAuthStatus | null>(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+
+  const [neteaseSessionToken, setNeteaseSessionToken] = useState<string | null>(() =>
+    getInitialSessionToken(NETEASE_SESSION_TOKEN_KEY),
+  );
+  const [neteaseAuth, setNeteaseAuth] = useState<NeteaseAuthStatus | null>(null);
+  const [isNeteaseAuthModalOpen, setIsNeteaseAuthModalOpen] = useState(false);
 
   const [mobileTab, setMobileTab] = useState<MobileTab>('queue');
   const [copiedLink, setCopiedLink] = useState(false);
@@ -141,6 +153,41 @@ export default function App() {
     };
   }, [sessionToken]);
 
+  // Verify existing Netease sessionToken on mount
+  useEffect(() => {
+    if (!neteaseSessionToken) {
+      setNeteaseAuth(null);
+      return;
+    }
+
+    let cancelled = false;
+    fetch('/api/netease/auth/status', {
+      headers: { 'X-Netease-Session': neteaseSessionToken },
+    })
+      .then((res) => res.json() as Promise<ApiResponse<NeteaseAuthStatus>>)
+      .then((json) => {
+        if (cancelled) return;
+        if (json.ok && json.data.authenticated) {
+          setNeteaseAuth(json.data);
+        } else {
+          setNeteaseAuth(null);
+          setNeteaseSessionToken(null);
+          try {
+            window.sessionStorage.removeItem(NETEASE_SESSION_TOKEN_KEY);
+          } catch {
+            // Ignore
+          }
+        }
+      })
+      .catch(() => {
+        // Ignore network errors on initial check
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [neteaseSessionToken]);
+
   const handleSaveNickname = (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = nicknameDraft.trim().slice(0, 20);
@@ -169,6 +216,26 @@ export default function App() {
     setAuthStatus(null);
     try {
       window.sessionStorage.removeItem(SESSION_TOKEN_KEY);
+    } catch {
+      // Ignore
+    }
+  };
+
+  const handleNeteaseAuthSuccess = (token: string, auth: NeteaseAuthStatus) => {
+    setNeteaseSessionToken(token);
+    setNeteaseAuth(auth);
+    try {
+      window.sessionStorage.setItem(NETEASE_SESSION_TOKEN_KEY, token);
+    } catch {
+      // Ignore
+    }
+  };
+
+  const handleNeteaseLogout = () => {
+    setNeteaseSessionToken(null);
+    setNeteaseAuth(null);
+    try {
+      window.sessionStorage.removeItem(NETEASE_SESSION_TOKEN_KEY);
     } catch {
       // Ignore
     }
@@ -281,7 +348,7 @@ export default function App() {
   };
 
   const searchTabForMobile: SearchPlaylistTab =
-    mobileTab === 'playlists' ? 'playlists' : 'search';
+    mobileTab === 'playlists' || mobileTab === 'netease' ? mobileTab : 'search';
 
   return (
     <div className="min-h-screen bg-slate-950 pb-36 text-slate-100 lg:pb-24">
@@ -391,6 +458,34 @@ export default function App() {
                 ? authStatus.nickname || authStatus.uin || 'QQ 已登录'
                 : 'QQ 授权'}
             </button>
+
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setIsNeteaseAuthModalOpen(true)}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                  neteaseAuth?.authenticated
+                    ? 'border border-rose-500/40 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25'
+                    : 'bg-slate-800 text-slate-100 hover:bg-slate-700'
+                }`}
+              >
+                <Disc className="h-3.5 w-3.5" />
+                {neteaseAuth?.authenticated
+                  ? neteaseAuth.nickname || neteaseAuth.uid || '网易云已登录'
+                  : '网易云登录'}
+              </button>
+              {neteaseAuth?.authenticated && (
+                <button
+                  type="button"
+                  onClick={handleNeteaseLogout}
+                  title="退出网易云登录"
+                  aria-label="退出网易云登录"
+                  className="inline-flex items-center justify-center rounded-xl border border-slate-800 bg-slate-900 p-1.5 text-slate-400 transition hover:border-rose-500/40 hover:bg-rose-500/15 hover:text-rose-300"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </header>
@@ -418,11 +513,11 @@ export default function App() {
 
       {/* Mobile Tab Switcher */}
       <div className="mx-auto mt-3 max-w-6xl px-4 lg:hidden">
-        <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-slate-800 bg-slate-900/90 p-1">
+        <div className="grid grid-cols-4 gap-1 rounded-xl border border-slate-800 bg-slate-900/90 p-1">
           <button
             type="button"
             onClick={() => setMobileTab('queue')}
-            className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition ${
+            className={`flex items-center justify-center gap-1 rounded-lg py-2 text-xs font-semibold transition ${
               mobileTab === 'queue'
                 ? 'bg-emerald-500 text-slate-950'
                 : 'text-slate-300 hover:bg-slate-800'
@@ -434,7 +529,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setMobileTab('search')}
-            className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition ${
+            className={`flex items-center justify-center gap-1 rounded-lg py-2 text-xs font-semibold transition ${
               mobileTab === 'search'
                 ? 'bg-emerald-500 text-slate-950'
                 : 'text-slate-300 hover:bg-slate-800'
@@ -446,14 +541,26 @@ export default function App() {
           <button
             type="button"
             onClick={() => setMobileTab('playlists')}
-            className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition ${
+            className={`flex items-center justify-center gap-1 rounded-lg py-2 text-xs font-semibold transition ${
               mobileTab === 'playlists'
                 ? 'bg-emerald-500 text-slate-950'
                 : 'text-slate-300 hover:bg-slate-800'
             }`}
           >
             <Heart className="h-3.5 w-3.5" />
-            歌单
+            QQ歌单
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileTab('netease')}
+            className={`flex items-center justify-center gap-1 rounded-lg py-2 text-xs font-semibold transition ${
+              mobileTab === 'netease'
+                ? 'bg-rose-500 text-white'
+                : 'text-slate-300 hover:bg-slate-800'
+            }`}
+          >
+            <Disc className="h-3.5 w-3.5" />
+            网易云
           </button>
         </div>
       </div>
@@ -475,8 +582,11 @@ export default function App() {
             <SearchAndPlaylistPanel
               sessionToken={sessionToken}
               authStatus={authStatus}
+              neteaseSessionToken={neteaseSessionToken}
+              neteaseAuthStatus={neteaseAuth}
               onEnqueue={enqueue}
               onOpenAuthModal={() => setIsAuthModalOpen(true)}
+              onOpenNeteaseAuthModal={() => setIsNeteaseAuthModalOpen(true)}
             />
           </div>
         </div>
@@ -495,10 +605,13 @@ export default function App() {
             <SearchAndPlaylistPanel
               sessionToken={sessionToken}
               authStatus={authStatus}
+              neteaseSessionToken={neteaseSessionToken}
+              neteaseAuthStatus={neteaseAuth}
               activeTab={searchTabForMobile}
               onTabChange={(t) => setMobileTab(t)}
               onEnqueue={enqueue}
               onOpenAuthModal={() => setIsAuthModalOpen(true)}
+              onOpenNeteaseAuthModal={() => setIsNeteaseAuthModalOpen(true)}
               hideTabHeader
             />
           )}
@@ -510,6 +623,7 @@ export default function App() {
         playback={playback}
         serverTimeOffsetMs={serverTimeOffsetMs}
         sessionToken={sessionToken}
+        neteaseSessionToken={neteaseSessionToken}
         connectionStatus={connectionStatus}
         onPlay={play}
         onPause={pause}
@@ -645,6 +759,15 @@ export default function App() {
         authStatus={authStatus}
         onAuthSuccess={handleAuthSuccess}
         onLogout={handleLogout}
+      />
+
+      {/* Netease Auth Modal */}
+      <NeteaseAuthModal
+        isOpen={isNeteaseAuthModalOpen}
+        onClose={() => setIsNeteaseAuthModalOpen(false)}
+        authStatus={neteaseAuth}
+        onAuthSuccess={handleNeteaseAuthSuccess}
+        onLogout={handleNeteaseLogout}
       />
     </div>
   );

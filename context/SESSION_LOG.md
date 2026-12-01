@@ -2,6 +2,12 @@
 
 > 按时间倒序记录。每次有效开发、排障或 `collect` 归档收尾时追加一条，确保任何新打开的 Agent 都能快速回溯脉络。
 
+## 2026-12-01 11:11 | Agent: Sub-Agent (T09) | 归档 前端接入网易云登录、个人歌单展示与点歌播放
+- **改动摘要**：交付文件 `src/client/components/NeteaseAuthModal.tsx, src/client/components/SearchAndPlaylistPanel.tsx, src/client/components/PlayerBar.tsx, src/client/App.tsx, tests/clientSync.test.ts`；对外接口：NeteaseAuthModal 组件, SearchAndPlaylistPanel (新增 netease Tab), PlayerBar.buildStreamUrl(track, sessions)
+- **交接与坑点备注**：前端 QQ 与网易云登录态通过 qq_session_token / netease_session_token 分别存储在 sessionStorage 中独立共存；tsc --noEmit 仅报 src/server/netease/adapter.ts 缺少 @neteasecloudmusicapienhanced/api 类型声明（属服务端依赖，前端与测试零报错）。
+- **验证结果**：门禁 3 白名单与门禁 4 erify_cmd 实测通过，已 Squash 合并至 `main`。
+- **遗留 / 下一步**：orchestrate.ps1 collect T09
+
 ## 2026-12-01 11:04 | Agent: Sub-Agent (T08) | 归档 网易云音乐接口适配层（扫码/Cookie登录、歌单、音频流代理）
 - **改动摘要**：交付文件 `package.json, package-lock.json, src/shared/types.ts, src/server/netease/types.ts, src/server/netease/sessionStore.ts, src/server/netease/adapter.ts, src/server/netease/mockAdapter.ts, src/server/netease/router.ts, tests/netease.test.ts`；对外接口：createNeteaseRouter(options?), NeteaseMusicAdapter, MockNeteaseMusicAdapter, NeteaseSessionStore, NeteaseAuthStatus
 - **交接与坑点备注**：@neteasecloudmusicapienhanced/api 的 interface.d.ts 中 SoundQualityType 为 const enum，在 isolatedModules: true 下通过局部 NeteaseApiClient 接口封装可避免跨模块 const enum 编译报错并便于单测注入。

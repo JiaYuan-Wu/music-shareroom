@@ -21,6 +21,7 @@ export interface PlayerBarProps {
   playback: PlaybackState;
   serverTimeOffsetMs: number;
   sessionToken: string | null;
+  neteaseSessionToken?: string | null;
   connectionStatus: ConnectionStatus;
   onPlay: () => void;
   onPause: () => void;
@@ -28,6 +29,23 @@ export interface PlayerBarProps {
   onNext: () => void;
   onTrackEnded: (queueId: string) => void;
   onAddToPlaylist?: (track: Track) => void;
+}
+
+export function buildStreamUrl(
+  track: Track | null,
+  sessions: { qqSessionToken?: string | null; neteaseSessionToken?: string | null },
+): string | null {
+  if (!track?.mid) return null;
+  if (track.source === 'netease') {
+    const base = `/api/netease/stream/${encodeURIComponent(track.mid)}`;
+    return sessions.neteaseSessionToken
+      ? `${base}?session=${encodeURIComponent(sessions.neteaseSessionToken)}`
+      : base;
+  }
+  const base = `/api/qq/stream/${encodeURIComponent(track.mid)}`;
+  return sessions.qqSessionToken
+    ? `${base}?session=${encodeURIComponent(sessions.qqSessionToken)}`
+    : base;
 }
 
 function formatTime(sec: number): string {
@@ -42,6 +60,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   playback,
   serverTimeOffsetMs,
   sessionToken,
+  neteaseSessionToken,
   connectionStatus,
   onPlay,
   onPause,
@@ -60,11 +79,14 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   const track = currentItem?.track ?? null;
   const durationSec = track?.durationSec ?? 0;
 
-  const streamUrl = useMemo(() => {
-    if (!track?.mid) return null;
-    const base = `/api/qq/stream/${encodeURIComponent(track.mid)}`;
-    return sessionToken ? `${base}?session=${encodeURIComponent(sessionToken)}` : base;
-  }, [track?.mid, sessionToken]);
+  const streamUrl = useMemo(
+    () =>
+      buildStreamUrl(track, {
+        qqSessionToken: sessionToken,
+        neteaseSessionToken,
+      }),
+    [track, sessionToken, neteaseSessionToken],
+  );
 
   // Sync audio element with server playback state
   useEffect(() => {
@@ -288,12 +310,12 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                 </p>
               </div>
 
-              {track && onAddToPlaylist && (
+              {track && onAddToPlaylist && track.source === 'qq' && (
                 <button
                   type="button"
                   onClick={() => onAddToPlaylist(track)}
-                  aria-label={`收藏 ${track.title} 到歌单`}
-                  title="收藏到歌单"
+                  aria-label={`收藏 ${track.title} 到 QQ 歌单`}
+                  title="收藏到 QQ 歌单"
                   className="shrink-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-500/15 hover:text-rose-400"
                 >
                   <Heart className="h-4 w-4" />

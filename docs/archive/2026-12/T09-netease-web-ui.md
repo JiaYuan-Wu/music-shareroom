@@ -1,8 +1,8 @@
-﻿---
+---
 task_id: T09
 title: 前端接入网易云登录、个人歌单展示与点歌播放
 wave: 2
-status: READY
+status: ARCHIVED
 branch: feat/T09-netease-web-ui
 ---
 
@@ -47,14 +47,20 @@ branch: feat/T09-netease-web-ui
 <!-- HANDOVER-START -->
 ```json
 {
-  "status": "PENDING",
-  "mve_passed": false,
-  "delivered_files": [],
-  "public_interface": "",
-  "mve_evidence": "",
+  "status": "READY_FOR_MERGE",
+  "mve_passed": true,
+  "delivered_files": [
+    "src/client/components/NeteaseAuthModal.tsx",
+    "src/client/components/SearchAndPlaylistPanel.tsx",
+    "src/client/components/PlayerBar.tsx",
+    "src/client/App.tsx",
+    "tests/clientSync.test.ts"
+  ],
+  "public_interface": "NeteaseAuthModal 组件, SearchAndPlaylistPanel (新增 netease Tab), PlayerBar.buildStreamUrl(track, sessions)",
+  "mve_evidence": "npx.cmd vitest run tests/clientSync.test.ts (6/6 passed); npm.cmd run build:client (vite build succeeded); npx.cmd tsc --noEmit (src/client 与 tests 无报错，仅 src/server/netease/adapter.ts 缺少 @neteasecloudmusicapienhanced/api 依赖)",
   "blockers": "",
-  "next_action": "",
-  "context_notes": ""
+  "next_action": "orchestrate.ps1 collect T09",
+  "context_notes": "前端 QQ 与网易云登录态通过 qq_session_token / netease_session_token 分别存储在 sessionStorage 中独立共存；tsc --noEmit 仅报 src/server/netease/adapter.ts 缺少 @neteasecloudmusicapienhanced/api 类型声明（属服务端依赖，前端与测试零报错）。"
 }
 ```
 <!-- HANDOVER-END -->
