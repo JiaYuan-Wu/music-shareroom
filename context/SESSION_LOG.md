@@ -2,6 +2,12 @@
 
 > 按时间倒序记录。每次有效开发、排障或 `collect` 归档收尾时追加一条，确保任何新打开的 Agent 都能快速回溯脉络。
 
+## 2026-12-01 11:22 | Agent: Sub-Agent (T10) | 归档 挂载网易云路由与双平台全量端到端回归测试
+- **改动摘要**：交付文件 `src/server/app.ts, src/server/wsHub.ts, src/server/roomManager.ts, tests/e2e.test.ts`；对外接口：CreateAppOptions.neteaseOptions?: NeteaseRouterOptions；app.use('/api/netease', createNeteaseRouter(options.neteaseOptions))；wsHub.isValidTrack 支持 source='netease'；RoomManager 默认 resolvePlayUrl 根据 track.source 路由至 /api/netease/stream/:mid 或 /api/qq/stream/:mid。
+- **交接与坑点备注**：1) src/server/netease/router.ts 导出的选项类型名为 NeteaseRouterOptions；2) worktree 初始缺少 @neteasecloudmusicapienhanced/api，已按 package-lock.json 补齐依赖（未改动 package.json/package-lock.json）；3) wsHub.ts isValidTrack 与 roomManager.ts 默认 resolvePlayUrl 已补充对 source='netease' 的支持。
+- **验证结果**：门禁 3 白名单与门禁 4 erify_cmd 实测通过，已 Squash 合并至 `main`。
+- **遗留 / 下一步**：主会话执行 orchestrate.ps1 collect T10 完成硬校验合并与归档。
+
 ## 2026-12-01 11:11 | Agent: Sub-Agent (T09) | 归档 前端接入网易云登录、个人歌单展示与点歌播放
 - **改动摘要**：交付文件 `src/client/components/NeteaseAuthModal.tsx, src/client/components/SearchAndPlaylistPanel.tsx, src/client/components/PlayerBar.tsx, src/client/App.tsx, tests/clientSync.test.ts`；对外接口：NeteaseAuthModal 组件, SearchAndPlaylistPanel (新增 netease Tab), PlayerBar.buildStreamUrl(track, sessions)
 - **交接与坑点备注**：前端 QQ 与网易云登录态通过 qq_session_token / netease_session_token 分别存储在 sessionStorage 中独立共存；tsc --noEmit 仅报 src/server/netease/adapter.ts 缺少 @neteasecloudmusicapienhanced/api 类型声明（属服务端依赖，前端与测试零报错）。

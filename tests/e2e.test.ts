@@ -81,6 +81,7 @@ describe('Full-stack Integration & E2E (T04)', () => {
   beforeEach(async () => {
     const { app, roomManager } = createApp({
       qqMusicOptions: { mockMode: true },
+      neteaseOptions: { mockMode: true },
     });
     server = http.createServer(app);
     attachWsHub(server, roomManager);
@@ -256,5 +257,86 @@ describe('Full-stack Integration & E2E (T04)', () => {
     const pong = await client.queue.waitForType('PONG');
     expect(pong.payload.clientTime).toBe(clientTime);
     expect(typeof pong.payload.serverTime).toBe('number');
+  });
+
+  it('TC-04 (Netease TC-02): 未授权访问 /api/netease/playlists 返回 401 ERR_NETEASE_AUTH_REQUIRED', async () => {
+    const playlistRes = await request(baseUrl).get('/api/netease/playlists');
+    expect(playlistRes.status).toBe(401);
+    expect(playlistRes.body).toEqual({
+      ok: false,
+      error: {
+        code: 'ERR_NETEASE_AUTH_REQUIRED',
+        message: expect.any(String),
+      },
+    });
+  });
+
+  it('TC-05 (Netease TC-01): 网易云 Cookie 登录 -> 拉取歌单与曲目 -> WS ENQUEUE 双端同步 -> /api/netease/stream/:id 返回 200 音频流', async () => {
+    // 1. Cookie 登录
+    const loginRes = await request(baseUrl)
+      .post('/api/netease/auth/cookie')
+      .send({ cookie: 'MUSIC_U=mock_netease_token_12345; __csrf=mock_csrf;' });
+    expect(loginRes.status).toBe(200);
+    expect(loginRes.body.ok).toBe(true);
+    const sessionToken = loginRes.body.data.sessionToken as string;
+    expect(sessionToken).toBeTruthy();
+    expect(loginRes.body.data.auth.authenticated).toBe(true);
+
+    // 2. 拉取歌单与曲目
+    const playlistsRes = await request(baseUrl)
+      .get('/api/netease/playlists')
+      .set('X-Netease-Session', sessionToken);
+    expect(playlistsRes.status).toBe(200);
+    expect(playlistsRes.body.ok).toBe(true);
+    const playlists = playlistsRes.body.data.playlists as Array<{ id: string; title: string }>;
+    expect(playlists.length).toBeGreaterThan(0);
+
+    const tracksRes = await request(baseUrl)
+      .get(`/api/netease/playlists/${playlists[0].id}/tracks`)
+      .set('X-Netease-Session', sessionToken);
+    expect(tracksRes.status).toBe(200);
+    expect(tracksRes.body.ok).toBe(true);
+    const tracks = tracksRes.body.data.tracks as Track[];
+    expect(tracks.length).toBeGreaterThan(0);
+
+    const neteaseTrack = tracks[0];
+    expect(neteaseTrack.source).toBe('netease');
+
+    // 3. 双端连接 WS 房间并点歌入队同步
+    const clientA = await connectWs(`${wsBaseUrl}/ws?roomId=netease-e2e&nickname=Alice`);
+    openSockets.push(clientA.ws);
+    await clientA.queue.waitForType('ROOM_SNAPSHOT');
+
+    const clientB = await connectWs(`${wsBaseUrl}/ws?roomId=netease-e2e&nickname=Bob`);
+    openSockets.push(clientB.ws);
+    await clientB.queue.waitForType('ROOM_SNAPSHOT');
+
+    clientA.ws.send(
+      JSON.stringify({
+        type: 'ENQUEUE',
+        payload: { track: neteaseTrack },
+      }),
+    );
+
+    const [snapA, snapB] = await Promise.all([
+      clientA.queue.waitForType('ROOM_SNAPSHOT'),
+      clientB.queue.waitForType('ROOM_SNAPSHOT'),
+    ]);
+
+    const expectedPlayUrl = `/api/netease/stream/${encodeURIComponent(neteaseTrack.mid)}`;
+    for (const snap of [snapA, snapB]) {
+      expect(snap.payload.playback.status).toBe('playing');
+      expect(snap.payload.playback.currentItem?.track.mid).toBe(neteaseTrack.mid);
+      expect(snap.payload.playback.currentItem?.track.source).toBe('netease');
+      expect(snap.payload.playback.playUrl).toBe(expectedPlayUrl);
+    }
+
+    // 4. 网易云音频流代理返回 200
+    const streamRes = await request(baseUrl)
+      .get(expectedPlayUrl)
+      .query({ session: sessionToken });
+    expect(streamRes.status).toBe(200);
+    expect(streamRes.headers['content-type']).toContain('audio/wav');
+    expect(streamRes.headers['accept-ranges']).toBe('bytes');
   });
 });

@@ -28,7 +28,7 @@ function isValidTrack(value: unknown): value is Track {
     typeof t.artist === 'string' &&
     typeof t.durationSec === 'number' &&
     Number.isFinite(t.durationSec) &&
-    (t.source === 'qq' || t.source === 'mock')
+    (t.source === 'qq' || t.source === 'netease' || t.source === 'mock')
   );
 }
 

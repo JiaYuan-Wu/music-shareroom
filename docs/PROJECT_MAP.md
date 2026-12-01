@@ -28,6 +28,7 @@
 | 2026-12-01 | `T07` | `src/shared/types.ts, src/server/qqmusic/types.ts, src/server/qqmusic/adapter.ts, src/server/qqmusic/mockAdapter.ts, src/server/qqmusic/router.ts, src/client/components/PlayerBar.tsx, src/client/components/QueuePanel.tsx, src/client/App.tsx, tests/qqmusic.test.ts` | POST /api/qq/playlists/:playlistId/tracks + IQQMusicAdapter.addTrackToPlaylist + PlaylistSummary.dirId + PlayerBar/QueuePanel 收藏到歌单交互弹窗 |
 | 2026-12-01 | `T08` | `package.json, package-lock.json, src/shared/types.ts, src/server/netease/types.ts, src/server/netease/sessionStore.ts, src/server/netease/adapter.ts, src/server/netease/mockAdapter.ts, src/server/netease/router.ts, tests/netease.test.ts` | createNeteaseRouter(options?), NeteaseMusicAdapter, MockNeteaseMusicAdapter, NeteaseSessionStore, NeteaseAuthStatus |
 | 2026-12-01 | `T09` | `src/client/components/NeteaseAuthModal.tsx, src/client/components/SearchAndPlaylistPanel.tsx, src/client/components/PlayerBar.tsx, src/client/App.tsx, tests/clientSync.test.ts` | NeteaseAuthModal 组件, SearchAndPlaylistPanel (新增 netease Tab), PlayerBar.buildStreamUrl(track, sessions) |
+| 2026-12-01 | `T10` | `src/server/app.ts, src/server/wsHub.ts, src/server/roomManager.ts, tests/e2e.test.ts` | CreateAppOptions.neteaseOptions?: NeteaseRouterOptions；app.use('/api/netease', createNeteaseRouter(options.neteaseOptions))；wsHub.isValidTrack 支持 source='netease'；RoomManager 默认 resolvePlayUrl 根据 track.source 路由至 /api/netease/stream/:mid 或 /api/qq/stream/:mid。 |
 <!-- MAP-TABLE-END -->
 
 ## 三、关键约定

@@ -32,7 +32,11 @@ export class RoomManager {
   constructor(options: RoomManagerOptions = {}) {
     this.now = options.now ?? (() => Date.now());
     this.resolvePlayUrl =
-      options.resolvePlayUrl ?? ((track) => `/api/qq/stream/${encodeURIComponent(track.mid)}`);
+      options.resolvePlayUrl ??
+      ((track) =>
+        track.source === 'netease'
+          ? `/api/netease/stream/${encodeURIComponent(track.mid)}`
+          : `/api/qq/stream/${encodeURIComponent(track.mid)}`);
   }
 
   private ensureRoom(roomId?: string): InternalRoom {

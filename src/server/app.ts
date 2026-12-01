@@ -3,6 +3,10 @@ import path from 'node:path';
 import cors from 'cors';
 import express, { type Express, type Router } from 'express';
 import {
+  createNeteaseRouter,
+  type NeteaseRouterOptions,
+} from './netease/router.js';
+import {
   createQQMusicRouter,
   type QQMusicRouterOptions,
 } from './qqmusic/router.js';
@@ -13,6 +17,7 @@ export interface CreateAppOptions {
   extraRouter?: Router;
   registerRoutes?: (app: Express, roomManager: RoomManager) => void;
   qqMusicOptions?: QQMusicRouterOptions;
+  neteaseOptions?: NeteaseRouterOptions;
   clientDistDir?: string;
 }
 
@@ -53,6 +58,7 @@ export function createApp(options: CreateAppOptions = {}): {
   }
 
   app.use('/api/qq', createQQMusicRouter(options.qqMusicOptions));
+  app.use('/api/netease', createNeteaseRouter(options.neteaseOptions));
 
   const clientDistDir =
     options.clientDistDir ?? path.resolve(process.cwd(), 'dist', 'client');

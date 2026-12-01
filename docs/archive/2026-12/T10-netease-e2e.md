@@ -1,8 +1,8 @@
-﻿---
+---
 task_id: T10
 title: 挂载网易云路由与双平台全量端到端回归测试
 wave: 3
-status: READY
+status: ARCHIVED
 branch: feat/T10-netease-e2e
 ---
 
@@ -47,14 +47,19 @@ branch: feat/T10-netease-e2e
 <!-- HANDOVER-START -->
 ```json
 {
-  "status": "PENDING",
-  "mve_passed": false,
-  "delivered_files": [],
-  "public_interface": "",
-  "mve_evidence": "",
+  "status": "READY_FOR_MERGE",
+  "mve_passed": true,
+  "delivered_files": [
+    "src/server/app.ts",
+    "src/server/wsHub.ts",
+    "src/server/roomManager.ts",
+    "tests/e2e.test.ts"
+  ],
+  "public_interface": "CreateAppOptions.neteaseOptions?: NeteaseRouterOptions；app.use('/api/netease', createNeteaseRouter(options.neteaseOptions))；wsHub.isValidTrack 支持 source='netease'；RoomManager 默认 resolvePlayUrl 根据 track.source 路由至 /api/netease/stream/:mid 或 /api/qq/stream/:mid。",
+  "mve_evidence": "npm.cmd run build:client && npx.cmd vitest run && npx.cmd tsc --noEmit 全量通过（5 个测试文件、47 个测试用例 100% 通过，包含 qqmusic 20、netease 11、e2e 5、clientSync 6、roomManager 5）。",
   "blockers": "",
-  "next_action": "",
-  "context_notes": ""
+  "next_action": "主会话执行 orchestrate.ps1 collect T10 完成硬校验合并与归档。",
+  "context_notes": "1) src/server/netease/router.ts 导出的选项类型名为 NeteaseRouterOptions；2) worktree 初始缺少 @neteasecloudmusicapienhanced/api，已按 package-lock.json 补齐依赖（未改动 package.json/package-lock.json）；3) wsHub.ts isValidTrack 与 roomManager.ts 默认 resolvePlayUrl 已补充对 source='netease' 的支持。"
 }
 ```
 <!-- HANDOVER-END -->
