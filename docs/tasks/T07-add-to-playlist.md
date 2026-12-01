@@ -28,7 +28,7 @@ branch: feat/T07-add-to-playlist
     "src/client/App.tsx",
     "tests/qqmusic.test.ts"
   ],
-  "verify_cmd": "npm.cmd run build:client; if ($LASTEXITCODE -eq 0) { npx.cmd vitest run }"
+  "verify_cmd": "npm.cmd run build:client && npx.cmd vitest run"
 }
 ```
 <!-- TASK-CONFIG-END -->
