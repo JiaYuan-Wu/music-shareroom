@@ -1,8 +1,8 @@
-﻿---
+---
 task_id: T13
 title: 前端已播历史、音质音效、聊天弹幕、循环与持久化交互
 wave: 2
-status: READY
+status: ARCHIVED
 branch: feat/T13-ui-history-chat-eq-persist
 ---
 
@@ -49,14 +49,22 @@ branch: feat/T13-ui-history-chat-eq-persist
 <!-- HANDOVER-START -->
 ```json
 {
-  "status": "PENDING",
-  "mve_passed": false,
-  "delivered_files": [],
-  "public_interface": "",
-  "mve_evidence": "",
+  "status": "READY_FOR_MERGE",
+  "mve_passed": true,
+  "delivered_files": [
+    "src/client/hooks/useRoomSync.ts",
+    "src/client/hooks/useAudioEffects.ts",
+    "src/client/components/PlayerBar.tsx",
+    "src/client/components/QueuePanel.tsx",
+    "src/client/components/ChatPanel.tsx",
+    "src/client/App.tsx",
+    "tests/clientSync.test.ts"
+  ],
+  "public_interface": "useRoomSync (history, playMode, autoRecommend, chatMessages, sendChat, setPlayMode, setAutoRecommend, requeueHistory), AUDIO_EFFECT_PRESETS & useAudioEffects, buildStreamUrl(track, sessions, quality?), QueuePanel (待播队列/已播历史+重新点歌), ChatPanel",
+  "mve_evidence": "npx.cmd vitest run tests/clientSync.test.ts (9/9 passed); npm.cmd run build:client (built in 3.80s); npx.cmd tsc --noEmit (exit 0)",
   "blockers": "",
-  "next_action": "",
-  "context_notes": ""
+  "next_action": "orchestrate.ps1 collect T13",
+  "context_notes": "前端昵称、qq_session_token、netease_session_token、音质(shareroom_audio_quality)、音效(shareroom_audio_effect)与弹幕开关(shareroom_danmaku_enabled)均已持久化到 localStorage；Web Audio API 在无 AudioContext 环境下安全降级。"
 }
 ```
 <!-- HANDOVER-END -->

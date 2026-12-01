@@ -11,6 +11,7 @@ import {
   Loader2,
   LogIn,
   LogOut,
+  MessageSquare,
   RefreshCw,
   Search,
   Users,
@@ -18,11 +19,14 @@ import {
 } from 'lucide-react';
 import type {
   ApiResponse,
+  AudioEffectPreset,
+  AudioQuality,
   NeteaseAuthStatus,
   PlaylistSummary,
   QQAuthStatus,
   Track,
 } from '../shared/types';
+import { ChatPanel } from './components/ChatPanel';
 import { NeteaseAuthModal } from './components/NeteaseAuthModal';
 import { PlayerBar } from './components/PlayerBar';
 import { QQAuthModal } from './components/QQAuthModal';
@@ -31,31 +35,86 @@ import {
   SearchAndPlaylistPanel,
   type SearchPlaylistTab,
 } from './components/SearchAndPlaylistPanel';
-import { parseRoomIdFromPath, useRoomSync } from './hooks/useRoomSync';
+import { AUDIO_EFFECT_PRESETS } from './hooks/useAudioEffects';
+import {
+  NICKNAME_STORAGE_KEY,
+  parseRoomIdFromPath,
+  useRoomSync,
+} from './hooks/useRoomSync';
 
 const SESSION_TOKEN_KEY = 'qq_session_token';
 const NETEASE_SESSION_TOKEN_KEY = 'netease_session_token';
-const NICKNAME_KEY = 'shareroom_nickname';
+const AUDIO_QUALITY_KEY = 'shareroom_audio_quality';
+const AUDIO_EFFECT_KEY = 'shareroom_audio_effect';
+const DANMAKU_ENABLED_KEY = 'shareroom_danmaku_enabled';
 
-type MobileTab = 'queue' | 'search' | 'playlists' | 'netease';
+type MobileTab = 'queue' | 'chat' | 'search' | 'playlists' | 'netease';
 
 function getInitialNickname(): string {
   try {
-    const saved = window.localStorage.getItem(NICKNAME_KEY);
+    const saved = window.localStorage.getItem(NICKNAME_STORAGE_KEY);
     if (saved && saved.trim()) return saved.trim();
   } catch {
     // Ignore storage errors
   }
   const randomSuffix = Math.floor(1000 + Math.random() * 9000);
-  return `听友_${randomSuffix}`;
+  const generated = `听友_${randomSuffix}`;
+  try {
+    window.localStorage.setItem(NICKNAME_STORAGE_KEY, generated);
+  } catch {
+    // Ignore storage errors
+  }
+  return generated;
 }
 
 function getInitialSessionToken(key: string): string | null {
   try {
-    return window.sessionStorage.getItem(key);
+    const fromLocal = window.localStorage.getItem(key);
+    if (fromLocal) return fromLocal;
+    const fromSession = window.sessionStorage.getItem(key);
+    if (fromSession) {
+      window.localStorage.setItem(key, fromSession);
+      window.sessionStorage.removeItem(key);
+      return fromSession;
+    }
+    return null;
   } catch {
     return null;
   }
+}
+
+function getInitialAudioQuality(): AudioQuality {
+  try {
+    const saved = window.localStorage.getItem(AUDIO_QUALITY_KEY);
+    if (saved === 'standard' || saved === 'hq' || saved === 'sq') {
+      return saved;
+    }
+  } catch {
+    // Ignore
+  }
+  return 'standard';
+}
+
+function getInitialAudioEffect(): AudioEffectPreset {
+  try {
+    const saved = window.localStorage.getItem(AUDIO_EFFECT_KEY);
+    if (saved && saved in AUDIO_EFFECT_PRESETS) {
+      return saved as AudioEffectPreset;
+    }
+  } catch {
+    // Ignore
+  }
+  return 'flat';
+}
+
+function getInitialDanmakuEnabled(): boolean {
+  try {
+    const saved = window.localStorage.getItem(DANMAKU_ENABLED_KEY);
+    if (saved === 'false') return false;
+  } catch {
+    // Ignore
+  }
+  return true;
 }
 
 export default function App() {
@@ -81,6 +140,10 @@ export default function App() {
   const [mobileTab, setMobileTab] = useState<MobileTab>('queue');
   const [copiedLink, setCopiedLink] = useState(false);
 
+  const [audioQuality, setAudioQuality] = useState<AudioQuality>(getInitialAudioQuality);
+  const [audioEffect, setAudioEffect] = useState<AudioEffectPreset>(getInitialAudioEffect);
+  const [danmakuEnabled, setDanmakuEnabled] = useState<boolean>(getInitialDanmakuEnabled);
+
   // Add-to-playlist modal state
   const [favoriteTargetTrack, setFavoriteTargetTrack] = useState<Track | null>(null);
   const [userPlaylists, setUserPlaylists] = useState<PlaylistSummary[]>([]);
@@ -95,6 +158,10 @@ export default function App() {
   const {
     playback,
     queue,
+    history,
+    playMode,
+    autoRecommend,
+    chatMessages,
     members,
     serverTimeOffsetMs,
     connectionStatus,
@@ -107,6 +174,10 @@ export default function App() {
     next,
     trackEnded,
     removeQueueItem,
+    sendChat,
+    setPlayMode,
+    setAutoRecommend,
+    requeueHistory,
   } = useRoomSync({ roomId, nickname });
 
   // Handle browser back/forward navigation
@@ -138,6 +209,7 @@ export default function App() {
           setAuthStatus(null);
           setSessionToken(null);
           try {
+            window.localStorage.removeItem(SESSION_TOKEN_KEY);
             window.sessionStorage.removeItem(SESSION_TOKEN_KEY);
           } catch {
             // Ignore
@@ -173,6 +245,7 @@ export default function App() {
           setNeteaseAuth(null);
           setNeteaseSessionToken(null);
           try {
+            window.localStorage.removeItem(NETEASE_SESSION_TOKEN_KEY);
             window.sessionStorage.removeItem(NETEASE_SESSION_TOKEN_KEY);
           } catch {
             // Ignore
@@ -195,7 +268,7 @@ export default function App() {
     setNickname(cleaned);
     setEditingNickname(false);
     try {
-      window.localStorage.setItem(NICKNAME_KEY, cleaned);
+      window.localStorage.setItem(NICKNAME_STORAGE_KEY, cleaned);
     } catch {
       // Ignore
     }
@@ -205,7 +278,7 @@ export default function App() {
     setSessionToken(token);
     setAuthStatus(auth);
     try {
-      window.sessionStorage.setItem(SESSION_TOKEN_KEY, token);
+      window.localStorage.setItem(SESSION_TOKEN_KEY, token);
     } catch {
       // Ignore
     }
@@ -215,6 +288,7 @@ export default function App() {
     setSessionToken(null);
     setAuthStatus(null);
     try {
+      window.localStorage.removeItem(SESSION_TOKEN_KEY);
       window.sessionStorage.removeItem(SESSION_TOKEN_KEY);
     } catch {
       // Ignore
@@ -225,7 +299,7 @@ export default function App() {
     setNeteaseSessionToken(token);
     setNeteaseAuth(auth);
     try {
-      window.sessionStorage.setItem(NETEASE_SESSION_TOKEN_KEY, token);
+      window.localStorage.setItem(NETEASE_SESSION_TOKEN_KEY, token);
     } catch {
       // Ignore
     }
@@ -235,10 +309,41 @@ export default function App() {
     setNeteaseSessionToken(null);
     setNeteaseAuth(null);
     try {
+      window.localStorage.removeItem(NETEASE_SESSION_TOKEN_KEY);
       window.sessionStorage.removeItem(NETEASE_SESSION_TOKEN_KEY);
     } catch {
       // Ignore
     }
+  };
+
+  const handleChangeQuality = (quality: AudioQuality) => {
+    setAudioQuality(quality);
+    try {
+      window.localStorage.setItem(AUDIO_QUALITY_KEY, quality);
+    } catch {
+      // Ignore
+    }
+  };
+
+  const handleChangeEffect = (effect: AudioEffectPreset) => {
+    setAudioEffect(effect);
+    try {
+      window.localStorage.setItem(AUDIO_EFFECT_KEY, effect);
+    } catch {
+      // Ignore
+    }
+  };
+
+  const handleToggleDanmaku = () => {
+    setDanmakuEnabled((prev) => {
+      const nextValue = !prev;
+      try {
+        window.localStorage.setItem(DANMAKU_ENABLED_KEY, String(nextValue));
+      } catch {
+        // Ignore
+      }
+      return nextValue;
+    });
   };
 
   const handleCopyInviteLink = async () => {
@@ -513,7 +618,7 @@ export default function App() {
 
       {/* Mobile Tab Switcher */}
       <div className="mx-auto mt-3 max-w-6xl px-4 lg:hidden">
-        <div className="grid grid-cols-4 gap-1 rounded-xl border border-slate-800 bg-slate-900/90 p-1">
+        <div className="grid grid-cols-5 gap-1 rounded-xl border border-slate-800 bg-slate-900/90 p-1">
           <button
             type="button"
             onClick={() => setMobileTab('queue')}
@@ -525,6 +630,18 @@ export default function App() {
           >
             <ListMusic className="h-3.5 w-3.5" />
             队列 ({queue.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileTab('chat')}
+            className={`flex items-center justify-center gap-1 rounded-lg py-2 text-xs font-semibold transition ${
+              mobileTab === 'chat'
+                ? 'bg-emerald-500 text-slate-950'
+                : 'text-slate-300 hover:bg-slate-800'
+            }`}
+          >
+            <MessageSquare className="h-3.5 w-3.5" />
+            聊天
           </button>
           <button
             type="button"
@@ -569,13 +686,22 @@ export default function App() {
       <main className="mx-auto mt-4 max-w-6xl px-4 sm:px-6">
         {/* Desktop layout */}
         <div className="hidden lg:grid lg:grid-cols-12 lg:gap-6">
-          <div className="lg:col-span-5">
+          <div className="flex flex-col gap-4 lg:col-span-5">
             <QueuePanel
               queue={queue}
+              history={history}
               currentItem={playback.currentItem}
               onRemove={removeQueueItem}
               onNext={next}
+              onRequeueHistory={requeueHistory}
               onAddToPlaylist={handleRequestAddToPlaylist}
+            />
+            <ChatPanel
+              messages={chatMessages}
+              currentNickname={nickname}
+              danmakuEnabled={danmakuEnabled}
+              onToggleDanmaku={handleToggleDanmaku}
+              onSendChat={sendChat}
             />
           </div>
           <div className="lg:col-span-7">
@@ -596,10 +722,20 @@ export default function App() {
           {mobileTab === 'queue' ? (
             <QueuePanel
               queue={queue}
+              history={history}
               currentItem={playback.currentItem}
               onRemove={removeQueueItem}
               onNext={next}
+              onRequeueHistory={requeueHistory}
               onAddToPlaylist={handleRequestAddToPlaylist}
+            />
+          ) : mobileTab === 'chat' ? (
+            <ChatPanel
+              messages={chatMessages}
+              currentNickname={nickname}
+              danmakuEnabled={danmakuEnabled}
+              onToggleDanmaku={handleToggleDanmaku}
+              onSendChat={sendChat}
             />
           ) : (
             <SearchAndPlaylistPanel
@@ -625,12 +761,22 @@ export default function App() {
         sessionToken={sessionToken}
         neteaseSessionToken={neteaseSessionToken}
         connectionStatus={connectionStatus}
+        playMode={playMode}
+        autoRecommend={autoRecommend}
+        audioQuality={audioQuality}
+        audioEffect={audioEffect}
+        chatMessages={chatMessages}
+        danmakuEnabled={danmakuEnabled}
         onPlay={play}
         onPause={pause}
         onSeek={seek}
         onNext={next}
         onTrackEnded={trackEnded}
         onAddToPlaylist={handleRequestAddToPlaylist}
+        onChangePlayMode={setPlayMode}
+        onChangeAutoRecommend={setAutoRecommend}
+        onChangeQuality={handleChangeQuality}
+        onChangeEffect={handleChangeEffect}
       />
 
       {/* Add to Playlist Modal */}

@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { PlaybackState, QueueItem, Track } from '../src/shared/types';
+import type { AudioEffectPreset, PlaybackState, QueueItem, Track } from '../src/shared/types';
 import {
   computeTargetPositionSec,
   parseRoomIdFromPath,
   shouldSeekCorrection,
 } from '../src/client/hooks/useRoomSync';
+import { AUDIO_EFFECT_PRESETS } from '../src/client/hooks/useAudioEffects';
 import { buildStreamUrl } from '../src/client/components/PlayerBar';
 
 function makeQueueItem(durationSec: number): QueueItem {
@@ -171,5 +172,62 @@ describe('buildStreamUrl', () => {
         { qqSessionToken: 'qq_tok', neteaseSessionToken: 'ne_tok' },
       ),
     ).toBeNull();
+  });
+
+  it('TC-01: appends quality parameter when quality is hq or sq', () => {
+    const qqTrack: Track = {
+      mid: 'qq-001',
+      title: 'QQ Song',
+      artist: 'Artist A',
+      durationSec: 210,
+      source: 'qq',
+    };
+    const neteaseTrack: Track = {
+      mid: '186016',
+      title: 'Netease Song',
+      artist: 'Artist B',
+      durationSec: 245,
+      source: 'netease',
+    };
+
+    expect(
+      buildStreamUrl(qqTrack, { qqSessionToken: 'qq_tok_123' }, 'sq'),
+    ).toBe('/api/qq/stream/qq-001?session=qq_tok_123&quality=sq');
+
+    expect(
+      buildStreamUrl(neteaseTrack, { neteaseSessionToken: 'ne_tok_456' }, 'hq'),
+    ).toBe('/api/netease/stream/186016?session=ne_tok_456&quality=hq');
+  });
+
+  it('TC-02: omits quality when standard and formats query cleanly without sessionToken', () => {
+    const qqTrack: Track = {
+      mid: 'qq-003',
+      title: 'QQ Song',
+      artist: 'Artist',
+      durationSec: 180,
+      source: 'qq',
+    };
+
+    expect(buildStreamUrl(qqTrack, {}, 'hq')).toBe('/api/qq/stream/qq-003?quality=hq');
+    expect(buildStreamUrl(qqTrack, {}, 'standard')).toBe('/api/qq/stream/qq-003');
+    expect(buildStreamUrl(qqTrack, { qqSessionToken: 'tok' }, 'standard')).toBe(
+      '/api/qq/stream/qq-003?session=tok',
+    );
+  });
+});
+
+describe('AUDIO_EFFECT_PRESETS', () => {
+  it('TC-01: defines all 5 audio effect presets with finite EQ gains', () => {
+    const expectedKeys: AudioEffectPreset[] = ['flat', 'bass', 'vocal', 'pop', 'live'];
+    expect(Object.keys(AUDIO_EFFECT_PRESETS).sort()).toEqual([...expectedKeys].sort());
+
+    for (const key of expectedKeys) {
+      const preset = AUDIO_EFFECT_PRESETS[key];
+      expect(preset.id).toBe(key);
+      expect(preset.label.length).toBeGreaterThan(0);
+      expect(Number.isFinite(preset.lowGainDb)).toBe(true);
+      expect(Number.isFinite(preset.midGainDb)).toBe(true);
+      expect(Number.isFinite(preset.highGainDb)).toBe(true);
+    }
   });
 });

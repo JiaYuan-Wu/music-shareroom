@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
+  ChatMessage,
   ErrorCode,
   PlaybackState,
+  PlayMode,
   QueueItem,
   RoomMember,
   Track,
   WsClientMessage,
   WsServerMessage,
 } from '../../shared/types';
+
+export const NICKNAME_STORAGE_KEY = 'shareroom_nickname';
 
 export type ConnectionStatus = 'connecting' | 'connected' | 'reconnecting' | 'disconnected';
 
@@ -107,6 +111,10 @@ export interface UseRoomSyncResult {
   roomId: string;
   playback: PlaybackState;
   queue: QueueItem[];
+  history: QueueItem[];
+  playMode: PlayMode;
+  autoRecommend: boolean;
+  chatMessages: ChatMessage[];
   members: RoomMember[];
   serverTimeOffsetMs: number;
   connectionStatus: ConnectionStatus;
@@ -119,15 +127,33 @@ export interface UseRoomSyncResult {
   next: () => void;
   trackEnded: (queueId: string) => void;
   removeQueueItem: (queueId: string) => void;
+  sendChat: (text: string) => void;
+  setPlayMode: (mode: PlayMode) => void;
+  setAutoRecommend: (enabled: boolean) => void;
+  requeueHistory: (queueId: string, playNext?: boolean) => void;
 }
 
 export function useRoomSync({ roomId, nickname }: UseRoomSyncOptions): UseRoomSyncResult {
   const [playback, setPlayback] = useState<PlaybackState>(DEFAULT_IDLE_PLAYBACK);
   const [queue, setQueue] = useState<QueueItem[]>([]);
+  const [history, setHistory] = useState<QueueItem[]>([]);
+  const [playMode, setPlayModeState] = useState<PlayMode>('sequence');
+  const [autoRecommend, setAutoRecommendState] = useState<boolean>(false);
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [members, setMembers] = useState<RoomMember[]>([]);
   const [serverTimeOffsetMs, setServerTimeOffsetMs] = useState<number>(0);
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('connecting');
   const [lastError, setLastError] = useState<RoomError | null>(null);
+
+  useEffect(() => {
+    const trimmed = nickname.trim();
+    if (!trimmed) return;
+    try {
+      window.localStorage.setItem(NICKNAME_STORAGE_KEY, trimmed);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [nickname]);
 
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
@@ -202,6 +228,10 @@ export function useRoomSync({ roomId, nickname }: UseRoomSyncOptions): UseRoomSy
             const snap = msg.payload;
             setPlayback(snap.playback);
             setQueue(snap.queue);
+            setHistory(Array.isArray(snap.history) ? snap.history : []);
+            setPlayModeState(snap.playMode === 'single_loop' ? 'single_loop' : 'sequence');
+            setAutoRecommendState(Boolean(snap.autoRecommend));
+            setChatMessages(Array.isArray(snap.chatMessages) ? snap.chatMessages : []);
             setMembers(snap.members);
             if (Number.isFinite(snap.serverTime)) {
               setServerTimeOffsetMs(snap.serverTime - Date.now());
@@ -221,6 +251,15 @@ export function useRoomSync({ roomId, nickname }: UseRoomSyncOptions): UseRoomSy
           }
           case 'MEMBERS_UPDATED': {
             setMembers(msg.payload.members);
+            break;
+          }
+          case 'CHAT_MESSAGE': {
+            setChatMessages((prev) => {
+              if (prev.some((m) => m.id === msg.payload.id)) {
+                return prev;
+              }
+              return [...prev, msg.payload].slice(-50);
+            });
             break;
           }
           case 'PONG': {
@@ -312,10 +351,44 @@ export function useRoomSync({ roomId, nickname }: UseRoomSyncOptions): UseRoomSy
     [sendMessage],
   );
 
+  const sendChat = useCallback(
+    (text: string) => {
+      const trimmed = text.trim();
+      if (!trimmed) return;
+      sendMessage({ type: 'SEND_CHAT', payload: { text: trimmed } });
+    },
+    [sendMessage],
+  );
+
+  const setPlayMode = useCallback(
+    (mode: PlayMode) => {
+      sendMessage({ type: 'SET_PLAY_MODE', payload: { playMode: mode } });
+    },
+    [sendMessage],
+  );
+
+  const setAutoRecommend = useCallback(
+    (enabled: boolean) => {
+      sendMessage({ type: 'SET_AUTO_RECOMMEND', payload: { enabled } });
+    },
+    [sendMessage],
+  );
+
+  const requeueHistory = useCallback(
+    (queueId: string, playNext?: boolean) => {
+      sendMessage({ type: 'REQUEUE_HISTORY', payload: { queueId, playNext } });
+    },
+    [sendMessage],
+  );
+
   return {
     roomId,
     playback,
     queue,
+    history,
+    playMode,
+    autoRecommend,
+    chatMessages,
     members,
     serverTimeOffsetMs,
     connectionStatus,
@@ -328,5 +401,9 @@ export function useRoomSync({ roomId, nickname }: UseRoomSyncOptions): UseRoomSy
     next,
     trackEnded,
     removeQueueItem,
+    sendChat,
+    setPlayMode,
+    setAutoRecommend,
+    requeueHistory,
   };
 }

@@ -2,6 +2,12 @@
 
 > 按时间倒序记录。每次有效开发、排障或 `collect` 归档收尾时追加一条，确保任何新打开的 Agent 都能快速回溯脉络。
 
+## 2026-12-01 14:00 | Agent: Sub-Agent (T13) | 归档 前端已播历史、音质音效、聊天弹幕、循环与持久化交互
+- **改动摘要**：交付文件 `src/client/hooks/useRoomSync.ts, src/client/hooks/useAudioEffects.ts, src/client/components/PlayerBar.tsx, src/client/components/QueuePanel.tsx, src/client/components/ChatPanel.tsx, src/client/App.tsx, tests/clientSync.test.ts`；对外接口：useRoomSync (history, playMode, autoRecommend, chatMessages, sendChat, setPlayMode, setAutoRecommend, requeueHistory), AUDIO_EFFECT_PRESETS & useAudioEffects, buildStreamUrl(track, sessions, quality?), QueuePanel (待播队列/已播历史+重新点歌), ChatPanel
+- **交接与坑点备注**：前端昵称、qq_session_token、netease_session_token、音质(shareroom_audio_quality)、音效(shareroom_audio_effect)与弹幕开关(shareroom_danmaku_enabled)均已持久化到 localStorage；Web Audio API 在无 AudioContext 环境下安全降级。
+- **验证结果**：门禁 3 白名单与门禁 4 erify_cmd 实测通过，已 Squash 合并至 `main`。
+- **遗留 / 下一步**：orchestrate.ps1 collect T13
+
 ## 2026-12-01 13:55 | Agent: Sub-Agent (T11) | 归档 房间状态机扩展（200首已播历史、循环模式、聊天弹幕、推荐续播钩子）
 - **改动摘要**：交付文件 `src/shared/types.ts, src/server/roomManager.ts, src/server/wsHub.ts, tests/roomManager.test.ts`；对外接口：PlayMode, AudioQuality, AudioEffectPreset, ChatMessage; RoomManager.requeueHistory/setPlayMode/setAutoRecommend/addChatMessage/setRecommendProvider/onSnapshot; WS SEND_CHAT/SET_PLAY_MODE/SET_AUTO_RECOMMEND/REQUEUE_HISTORY/CHAT_MESSAGE
 - **交接与坑点备注**：RoomManager emits snapshot updates via onSnapshot listener when async recommendProvider resolves, allowing wsHub to broadcast ROOM_SNAPSHOT without tight coupling.

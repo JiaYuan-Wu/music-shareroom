@@ -5,12 +5,24 @@ import {
   Loader2,
   Pause,
   Play,
+  Repeat,
+  Repeat1,
   SkipForward,
+  Sliders,
+  Sparkles,
   Volume2,
   Wifi,
   WifiOff,
 } from 'lucide-react';
-import type { PlaybackState, Track } from '../../shared/types';
+import type {
+  AudioEffectPreset,
+  AudioQuality,
+  ChatMessage,
+  PlaybackState,
+  PlayMode,
+  Track,
+} from '../../shared/types';
+import { AUDIO_EFFECT_PRESETS, useAudioEffects } from '../hooks/useAudioEffects';
 import {
   computeTargetPositionSec,
   shouldSeekCorrection,
@@ -23,29 +35,46 @@ export interface PlayerBarProps {
   sessionToken: string | null;
   neteaseSessionToken?: string | null;
   connectionStatus: ConnectionStatus;
+  playMode?: PlayMode;
+  autoRecommend?: boolean;
+  audioQuality?: AudioQuality;
+  audioEffect?: AudioEffectPreset;
+  chatMessages?: ChatMessage[];
+  danmakuEnabled?: boolean;
   onPlay: () => void;
   onPause: () => void;
   onSeek: (positionSec: number) => void;
   onNext: () => void;
   onTrackEnded: (queueId: string) => void;
   onAddToPlaylist?: (track: Track) => void;
+  onChangePlayMode?: (mode: PlayMode) => void;
+  onChangeAutoRecommend?: (enabled: boolean) => void;
+  onChangeQuality?: (quality: AudioQuality) => void;
+  onChangeEffect?: (effect: AudioEffectPreset) => void;
 }
 
 export function buildStreamUrl(
   track: Track | null,
   sessions: { qqSessionToken?: string | null; neteaseSessionToken?: string | null },
+  quality?: AudioQuality,
 ): string | null {
   if (!track?.mid) return null;
-  if (track.source === 'netease') {
-    const base = `/api/netease/stream/${encodeURIComponent(track.mid)}`;
-    return sessions.neteaseSessionToken
-      ? `${base}?session=${encodeURIComponent(sessions.neteaseSessionToken)}`
-      : base;
+  const isNetease = track.source === 'netease';
+  const base = isNetease
+    ? `/api/netease/stream/${encodeURIComponent(track.mid)}`
+    : `/api/qq/stream/${encodeURIComponent(track.mid)}`;
+
+  const params = new URLSearchParams();
+  const token = isNetease ? sessions.neteaseSessionToken : sessions.qqSessionToken;
+  if (token) {
+    params.set('session', token);
   }
-  const base = `/api/qq/stream/${encodeURIComponent(track.mid)}`;
-  return sessions.qqSessionToken
-    ? `${base}?session=${encodeURIComponent(sessions.qqSessionToken)}`
-    : base;
+  if (quality && quality !== 'standard') {
+    params.set('quality', quality);
+  }
+
+  const query = params.toString();
+  return query ? `${base}?${query}` : base;
 }
 
 function formatTime(sec: number): string {
@@ -62,12 +91,22 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   sessionToken,
   neteaseSessionToken,
   connectionStatus,
+  playMode = 'sequence',
+  autoRecommend = false,
+  audioQuality = 'standard',
+  audioEffect = 'flat',
+  chatMessages = [],
+  danmakuEnabled = true,
   onPlay,
   onPause,
   onSeek,
   onNext,
   onTrackEnded,
   onAddToPlaylist,
+  onChangePlayMode,
+  onChangeAutoRecommend,
+  onChangeQuality,
+  onChangeEffect,
 }) => {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [displaySec, setDisplaySec] = useState<number>(0);
@@ -75,17 +114,23 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   const [dragSec, setDragSec] = useState<number>(0);
   const [autoplayBlocked, setAutoplayBlocked] = useState<boolean>(false);
 
+  useAudioEffects(audioRef, audioEffect);
+
   const currentItem = playback.currentItem;
   const track = currentItem?.track ?? null;
   const durationSec = track?.durationSec ?? 0;
 
   const streamUrl = useMemo(
     () =>
-      buildStreamUrl(track, {
-        qqSessionToken: sessionToken,
-        neteaseSessionToken,
-      }),
-    [track, sessionToken, neteaseSessionToken],
+      buildStreamUrl(
+        track,
+        {
+          qqSessionToken: sessionToken,
+          neteaseSessionToken,
+        },
+        audioQuality,
+      ),
+    [track, sessionToken, neteaseSessionToken, audioQuality],
   );
 
   // Sync audio element with server playback state
@@ -227,6 +272,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
 
   const currentSliderValue = isDragging ? dragSec : displaySec;
   const maxSliderValue = durationSec > 0 ? durationSec : 100;
+  const recentDanmaku = danmakuEnabled ? chatMessages.slice(-3) : [];
 
   const renderSyncBadge = () => {
     if (connectionStatus === 'connected') {
@@ -262,9 +308,27 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
         onEnded={handleEnded}
       />
 
+      {/* Lightweight floating danmaku overlay above player bar */}
+      {recentDanmaku.length > 0 && (
+        <div
+          aria-live="polite"
+          className="pointer-events-none fixed inset-x-0 bottom-36 z-30 flex flex-col items-end gap-1.5 px-4 sm:px-6 lg:bottom-24"
+        >
+          {recentDanmaku.map((msg) => (
+            <div
+              key={msg.id}
+              className="max-w-xs truncate rounded-full border border-emerald-500/25 bg-slate-900/85 px-3 py-1 text-xs text-slate-100 shadow-lg backdrop-blur-md sm:max-w-md"
+            >
+              <span className="mr-1.5 font-semibold text-emerald-400">{msg.nickname}:</span>
+              <span>{msg.text}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* Mobile autoplay unlock overlay/banner */}
       {autoplayBlocked && playback.status === 'playing' && currentItem && (
-        <div className="fixed inset-x-0 bottom-24 z-40 flex justify-center px-4 lg:bottom-28">
+        <div className="fixed inset-x-0 bottom-36 z-40 flex justify-center px-4 lg:bottom-28">
           <button
             type="button"
             onClick={handleUnlockAutoplay}
@@ -277,9 +341,9 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
       )}
 
       <footer className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-800/80 bg-slate-900/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl flex-col gap-2 px-3 py-2.5 sm:px-6 lg:flex-row lg:items-center lg:gap-6 lg:py-3">
+        <div className="mx-auto flex max-w-6xl flex-col gap-2 px-3 py-2.5 sm:px-6 lg:flex-row lg:items-center lg:gap-4 lg:py-3">
           {/* Track info */}
-          <div className="flex min-w-0 items-center justify-between gap-3 lg:w-72 lg:shrink-0">
+          <div className="flex min-w-0 items-center justify-between gap-3 lg:w-64 lg:shrink-0">
             <div className="flex min-w-0 items-center gap-3">
               {track?.coverUrl ? (
                 <img
@@ -328,8 +392,8 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
 
           {/* Progress & Controls */}
           <div className="flex flex-1 flex-col gap-1.5">
-            <div className="flex items-center gap-3">
-              <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2.5 sm:gap-3">
+              <div className="flex items-center gap-1.5 sm:gap-2">
                 <button
                   type="button"
                   disabled={!currentItem}
@@ -388,6 +452,97 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
               <span className="w-10 font-mono text-xs text-slate-400">
                 {formatTime(durationSec)}
               </span>
+            </div>
+
+            {/* Play mode, Auto Recommend, Quality & Audio EQ Controls */}
+            <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {onChangePlayMode && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onChangePlayMode(playMode === 'sequence' ? 'single_loop' : 'sequence')
+                    }
+                    title={playMode === 'single_loop' ? '当前：单曲循环' : '当前：顺序播放'}
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 font-medium transition ${
+                      playMode === 'single_loop'
+                        ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                        : 'border-slate-700/80 bg-slate-800/80 text-slate-300 hover:bg-slate-700'
+                    }`}
+                  >
+                    {playMode === 'single_loop' ? (
+                      <>
+                        <Repeat1 className="h-3 w-3" />
+                        单曲循环
+                      </>
+                    ) : (
+                      <>
+                        <Repeat className="h-3 w-3" />
+                        顺序播放
+                      </>
+                    )}
+                  </button>
+                )}
+
+                {onChangeAutoRecommend && (
+                  <button
+                    type="button"
+                    onClick={() => onChangeAutoRecommend(!autoRecommend)}
+                    aria-pressed={autoRecommend}
+                    title="队列播完后自动推荐歌曲续播"
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 font-medium transition ${
+                      autoRecommend
+                        ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                        : 'border-slate-700/80 bg-slate-800/80 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <Sparkles className="h-3 w-3" />
+                    自动续播
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                {onChangeQuality && (
+                  <label className="inline-flex items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-800/80 px-1.5 py-0.5 text-slate-300">
+                    <span className="text-slate-400">音质</span>
+                    <select
+                      aria-label="音质选择"
+                      value={audioQuality}
+                      onChange={(e) => onChangeQuality(e.target.value as AudioQuality)}
+                      className="bg-transparent text-slate-100 outline-none"
+                    >
+                      <option value="standard" className="bg-slate-900">
+                        标准
+                      </option>
+                      <option value="hq" className="bg-slate-900">
+                        高品质 HQ
+                      </option>
+                      <option value="sq" className="bg-slate-900">
+                        无损 SQ
+                      </option>
+                    </select>
+                  </label>
+                )}
+
+                {onChangeEffect && (
+                  <label className="inline-flex items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-800/80 px-1.5 py-0.5 text-slate-300">
+                    <Sliders className="h-3 w-3 text-emerald-400" />
+                    <select
+                      aria-label="音效预设"
+                      value={audioEffect}
+                      onChange={(e) => onChangeEffect(e.target.value as AudioEffectPreset)}
+                      className="bg-transparent text-slate-100 outline-none"
+                    >
+                      {Object.values(AUDIO_EFFECT_PRESETS).map((preset) => (
+                        <option key={preset.id} value={preset.id} className="bg-slate-900">
+                          {preset.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+              </div>
             </div>
           </div>
 

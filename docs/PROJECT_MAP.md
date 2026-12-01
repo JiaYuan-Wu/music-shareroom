@@ -30,6 +30,7 @@
 | 2026-12-01 | `T09` | `src/client/components/NeteaseAuthModal.tsx, src/client/components/SearchAndPlaylistPanel.tsx, src/client/components/PlayerBar.tsx, src/client/App.tsx, tests/clientSync.test.ts` | NeteaseAuthModal 组件, SearchAndPlaylistPanel (新增 netease Tab), PlayerBar.buildStreamUrl(track, sessions) |
 | 2026-12-01 | `T10` | `src/server/app.ts, src/server/wsHub.ts, src/server/roomManager.ts, tests/e2e.test.ts` | CreateAppOptions.neteaseOptions?: NeteaseRouterOptions；app.use('/api/netease', createNeteaseRouter(options.neteaseOptions))；wsHub.isValidTrack 支持 source='netease'；RoomManager 默认 resolvePlayUrl 根据 track.source 路由至 /api/netease/stream/:mid 或 /api/qq/stream/:mid。 |
 | 2026-12-01 | `T11` | `src/shared/types.ts, src/server/roomManager.ts, src/server/wsHub.ts, tests/roomManager.test.ts` | PlayMode, AudioQuality, AudioEffectPreset, ChatMessage; RoomManager.requeueHistory/setPlayMode/setAutoRecommend/addChatMessage/setRecommendProvider/onSnapshot; WS SEND_CHAT/SET_PLAY_MODE/SET_AUTO_RECOMMEND/REQUEUE_HISTORY/CHAT_MESSAGE |
+| 2026-12-01 | `T13` | `src/client/hooks/useRoomSync.ts, src/client/hooks/useAudioEffects.ts, src/client/components/PlayerBar.tsx, src/client/components/QueuePanel.tsx, src/client/components/ChatPanel.tsx, src/client/App.tsx, tests/clientSync.test.ts` | useRoomSync (history, playMode, autoRecommend, chatMessages, sendChat, setPlayMode, setAutoRecommend, requeueHistory), AUDIO_EFFECT_PRESETS & useAudioEffects, buildStreamUrl(track, sessions, quality?), QueuePanel (待播队列/已播历史+重新点歌), ChatPanel |
 <!-- MAP-TABLE-END -->
 
 ## 三、关键约定
