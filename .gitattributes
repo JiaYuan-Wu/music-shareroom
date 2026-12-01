@@ -1,0 +1,2 @@
+# Shell 钩子必须保持 LF，否则 Windows 检出后 shebang 行带 CR 导致无法执行
+.ai/hooks/pre-commit text eol=lf

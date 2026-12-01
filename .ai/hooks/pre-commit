@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# 防直推 main 本地钩子
+# 规则 1: main 分支只允许提交 docs/ context/ .ai/ AGENTS.md 多端入口指针 .gitignore .gitattributes
+#         业务代码必须走 feat/Txx-* 或 fix/* 分支
+# 规则 2: 所有分支一律禁止新增或修改密钥与凭据文件（.env、*.key、*.pem 等），删除清理不受限
+# 特例: orchestrate.ps1 collect 门禁通过后执行 squash merge，业务代码会进入暂存区。
+#       脚本设置 AI_SQUASH_MERGE=1 并写入 .ai/logs/.squash_allowlist（纯 LF 任务白名单）。
+#       白名单内容来自门禁 3 已核验的 Git 实际路径，与钩子的严格大小写匹配同源。
+#       钩子仅在环境变量与白名单文件同时存在时放行白名单内的业务代码，缺少任一条件一律拦截。
+# 安装方式: git config core.hooksPath .ai/hooks  (仓库初始化时一次性执行)
+
+branch=$(git symbolic-ref --quiet --short HEAD 2>/dev/null) || exit 0
+
+# 临时文件失败必须阻断提交，安全门禁禁止静默放行
+staged_file=$(mktemp) || exit 1
+sensitive_file=$(mktemp) || { rm -f "$staged_file"; exit 1; }
+trap 'rm -f "$staged_file" "$sensitive_file"' EXIT
+
+# -z 以 NUL 分隔路径，避免空格、引号、中文、百分号被 Git 转义后拆词或误匹配
+# --no-renames 防止把 src/a.py 改名成 docs/a.py 时只输出目标路径而绕过业务代码移除检查
+git diff --cached --name-only --diff-filter=ACMRD --no-renames -z > "$staged_file" || exit 1
+# 密钥清单单独取 ACMR：删除误提交的密钥属于清理动作，不应被钩子拦死
+git diff --cached --name-only --diff-filter=ACMR --no-renames -z > "$sensitive_file" || exit 1
+
+if [ ! -s "$staged_file" ]; then
+  exit 0
+fi
+
+# squash merge 特例：环境变量与白名单文件必须同时成立
+allowlist_file=".ai/logs/.squash_allowlist"
+squash_ok=0
+if [ "$AI_SQUASH_MERGE" = "1" ] && [ -f "$allowlist_file" ]; then
+  squash_ok=1
+fi
+
+# 文档与上下文类文件基础放行
+is_doc() {
+  case "$1" in
+    docs/*|context/*|.ai/*|AGENTS.md|CLAUDE.md|GEMINI.md|WORKBUDDY.md|CODEBUDDY.md|QWEN.md|opencode.json|.cursor/rules/*|.trae/rules/*|.lingma/rules/*|.comate/rules/*|.dsh/rules/*|.gitignore|.gitattributes) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# 密钥判定：测试环境模板不算密钥
+is_secret() {
+  base=${1##*/}
+  case "$base" in
+    .env.test|.env.example) return 1 ;;
+    .env|.env.*|*.key|*.pem|*.p12|*.pfx|id_rsa|id_dsa|credentials.json) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# 密钥防护：所有分支生效，仅拦新增与修改
+sensitive=""
+while IFS= read -r -d '' file; do
+  if is_secret "$file"; then
+    sensitive="${sensitive}  ${file}\n"
+  fi
+done < "$sensitive_file"
+
+if [ -n "$sensitive" ]; then
+  printf "\033[31m[pre-commit] 禁止提交密钥或凭据文件：\033[0m\n"
+  printf "%b" "$sensitive"
+  exit 1
+fi
+
+if [ "$branch" != "main" ]; then
+  exit 0
+fi
+
+# 业务代码限制：删除同样纳入检查，防止直接移除已跟踪业务代码
+violations=""
+while IFS= read -r -d '' file; do
+  if is_doc "$file"; then
+    continue
+  fi
+  # 密钥文件的删除属于清理动作：密钥检测已独立覆盖新增与修改，此处不再按业务代码拦截
+  if is_secret "$file"; then
+    continue
+  fi
+  # 剥离 CR 兼容历史 CRLF 白名单；大小写严格匹配，与脚本写出的 Git 实际路径同源
+  if [ "$squash_ok" -eq 1 ] && tr -d '\r' < "$allowlist_file" | grep -Fxq -- "$file"; then
+    continue
+  fi
+  violations="${violations}  ${file}\n"
+done < "$staged_file"
+
+if [ -n "$violations" ]; then
+  printf "\033[31m[pre-commit] 禁止向 main 直接提交业务代码，请切到 feat/Txx-* 或 fix/* 分支：\033[0m\n"
+  printf "%b" "$violations"
+  if [ "$squash_ok" -eq 1 ]; then
+    printf "\033[33m提示: 以上文件不在 .ai/logs/.squash_allowlist 任务白名单内。\033[0m\n"
+  fi
+  exit 1
+fi
+
+# 软提醒：在 main 提交 docs/ 或 Squash 合并业务代码时，检查是否顺带更新了 context/CURRENT.md
+has_docs_or_code=0
+has_context_current=0
+while IFS= read -r -d '' file; do
+  case "$file" in
+    context/CURRENT.md) has_context_current=1 ;;
+    docs/*) has_docs_or_code=1 ;;
+    *)
+      if [ "$squash_ok" -eq 1 ]; then
+        has_docs_or_code=1
+      fi
+      ;;
+  esac
+done < "$staged_file"
+
+if [ "$has_docs_or_code" -eq 1 ] && [ "$has_context_current" -eq 0 ]; then
+  printf "\033[33m[pre-commit 提醒] 本次 main 提交未同步更新 context/CURRENT.md，请记得在收尾前刷新当前状态与下一步动作。\033[0m\n"
+fi
+
+exit 0
