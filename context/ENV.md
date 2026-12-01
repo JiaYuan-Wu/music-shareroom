@@ -6,6 +6,7 @@
 - **仓库根目录**：`F:\antigravity-workspace\music-shareroom`
 - **默认主分支**：`main`（`core.hooksPath = .ai/hooks`）
 - **PowerShell 约束**：本机策略禁止直接运行 `.ps1`，统一使用 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ...`
+- **Node.js 运行时**：`node v26.13.1`、`npm.cmd 11.20.0`（在 PowerShell 中请用 `npm.cmd` / `npx.cmd` 避免触发 `npm.ps1` 执行策略拦截）
 
 ## 2. 调度引擎常用命令（在仓库根目录执行）
 ```powershell

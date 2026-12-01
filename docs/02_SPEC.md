@@ -9,7 +9,8 @@
 
 | 候选模块 | 路径 | 是否可复用 | 说明 |
 | --- | --- | --- | --- |
-| 待填写 | 待填写 | 待填写 | 待填写 |
+| 工程骨架与门禁 | `.ai/scripts/orchestrate.ps1` | 复用调度流程 | 仅用于任务调度与校验，非业务运行时代码 |
+| 业务源码目录 | `src/`（尚未创建） | 无 | 全新项目，暂无历史业务模块 |
 
 ## 二、社区开源方案调研
 
@@ -17,28 +18,138 @@
 
 | 方案 | 来源（GitHub/npm） | 许可 | 成熟度 | 结论 |
 | --- | --- | --- | --- | --- |
-| 待填写 | 待填写 | 待填写 | 待填写 | 待填写 |
+| Node.js Web 服务与实时同步 | `express` + `ws` + `tsx` + `typescript` | MIT | 极高 | **采用**：单端口同时托管静态前端、REST API 与 WebSocket 房间广播，适配 Windows / Linux 与局域网手机访问 |
+| QQ 音乐接口与扫码登录模式 | 参考 `Suxiaoqinx/QQMusicapi` / `jsososo/QQMusicApi`（底层基于 `axios` + `qrcode`） | MIT | 高 | **参考封装为内置 Adapter**：借鉴其 `qrsig` 扫码轮询与 `uin`/`qqmusic_key` Cookie 机制，封装为可切换真实/Mock 的统一 `QQMusicAdapter`，避免强依赖外部独立进程 |
+| 前端响应式 UI | `react` + `vite` + `tailwindcss` | MIT | 极高 | **采用**：移动端/PC 端一套响应式页面，构建产物由后端统一托管在 `/` 与 `/room/:id` |
+| 测试框架 | `vitest` + `supertest` | MIT | 极高 | **采用**：TypeScript 原生支持，单测与接口集成测试统一运行 |
 
 ### 调研结论
 
-- 建议：待填写。
-- 是否引入新依赖：待填写（若引入，须记录用户确认时间）。
-- 用户确认：待填写。
+- **建议**：采用 **Node.js + TypeScript 全栈单端口架构**（Express + `ws` + React/Vite），内置可测试的 QQ 音乐接口适配层（支持真实扫码/Cookie 请求与离线 Mock 兜底）。
+- **是否引入新依赖**：是（后端 `express`、`ws`、`axios`、`qrcode`、`cors`；前端 `react`、`react-dom`、`lucide-react`；开发与测试 `typescript`、`tsx`、`vite`、`@vitejs/plugin-react`、`tailwindcss`、`vitest`、`supertest` 及对应 `@types/*`）。
+- **用户确认**：已于 `2026-12-01` 获得用户明确确认（`A 同意安装依赖`）。
 
-## 三、冻结的数据模型
+---
 
-（待填写：字段、类型、约束。）
+## 三、冻结的数据模型（`src/shared/types.ts`）
+
+```ts
+export interface Track {
+  mid: string;          // QQ音乐歌曲 songmid（或唯一标识）
+  id?: number;          // 数字 songid（可选）
+  title: string;        // 歌名
+  artist: string;       // 歌手（多个以 " / " 拼接）
+  album?: string;       // 专辑名
+  coverUrl?: string;    // 封面图 URL
+  durationSec: number;  // 时长（秒），未知时为 0
+  source: 'qq' | 'mock';
+}
+
+export interface QueueItem {
+  queueId: string;      // 队列项唯一 ID（UUID/nanoid）
+  track: Track;
+  addedBy: string;      // 点歌人昵称
+  addedAt: number;      // Unix ms
+}
+
+export interface PlaybackState {
+  status: 'playing' | 'paused' | 'idle';
+  currentItem: QueueItem | null;
+  playUrl: string | null;       // 当前可播放音频直链（或后端代理路径）
+  positionSec: number;          // 上次状态变更时的基准播放位置（秒）
+  updatedAt: number;            // 基准时间戳（服务端 Date.now() ms）
+}
+
+export interface RoomMember {
+  clientId: string;
+  nickname: string;
+  joinedAt: number;
+}
+
+export interface RoomSnapshot {
+  roomId: string;               // 默认主房间为 "main"
+  playback: PlaybackState;
+  queue: QueueItem[];
+  members: RoomMember[];
+  serverTime: number;           // 服务端当前时间 Date.now()，用于客户端时钟对齐
+}
+
+export interface PlaylistSummary {
+  id: string;                   // 歌单 disstid / dirid
+  title: string;
+  coverUrl?: string;
+  songCount: number;
+}
+
+export interface QQAuthStatus {
+  authenticated: boolean;
+  uin?: string;                 // 脱敏或展示用 QQ 号
+  nickname?: string;
+  authMode?: 'qrcode' | 'cookie' | 'mock';
+  expiresHint?: string;
+}
+
+export type ErrorCode =
+  | 'ERR_ROOM_NOT_FOUND'
+  | 'ERR_SONG_UNAVAILABLE'
+  | 'ERR_QQ_AUTH_EXPIRED'
+  | 'ERR_QQ_AUTH_REQUIRED'
+  | 'ERR_INVALID_PAYLOAD'
+  | 'ERR_UPSTREAM_FAILED';
+```
+
+---
 
 ## 四、冻结的接口签名
 
-（待填写：函数签名或 CLI 用法。）
+### 1. HTTP REST API（均挂载于同源端口，返回 `{ ok: true, data }` 或 `{ ok: false, error: { code, message } }`）
+
+| 方法与路径 | 入参 | 出参 / 行为 |
+| --- | --- | --- |
+| `GET /api/health` | 无 | `{ ok: true, data: { status: "up", serverTime } }` |
+| `GET /api/rooms/:roomId` | `roomId`（默认 `main`） | 返回 `RoomSnapshot`（若房间不存在则自动懒创建） |
+| `GET /api/qq/search?q=<kw>&limit=20` | `q` 关键词、`limit` 条数 | 返回 `{ tracks: Track[] }` |
+| `POST /api/qq/auth/qrcode` | 无 | 生成登录二维码：`{ qrKey, qrImageDataUrl, expiresInSec }` |
+| `GET /api/qq/auth/qrcode/status?qrKey=<key>` | `qrKey` | 返回 `{ status: 'PENDING' | 'SCANNED' | 'CONFIRMED' | 'EXPIRED' | 'REFUSED', sessionToken?: string, auth?: QQAuthStatus }` |
+| `POST /api/qq/auth/cookie` | `{ cookie: string }` | 解析并校验 QQ Cookie（含 `uin` + `qqmusic_key`/`qm_keyst`），返回 `{ sessionToken, auth: QQAuthStatus }` |
+| `GET /api/qq/auth/status` | Header `X-QQ-Session` | 返回当前会话 `QQAuthStatus`（绝不返回原始 Cookie） |
+| `GET /api/qq/playlists` | Header `X-QQ-Session` | 返回当前用户收藏/自建歌单 `{ playlists: PlaylistSummary[] }` |
+| `GET /api/qq/playlists/:playlistId/tracks` | `playlistId` + 可选 `X-QQ-Session` | 返回歌单内歌曲 `{ tracks: Track[] }` |
+| `GET /api/qq/stream/:mid` | `mid` + 可选 `X-QQ-Session` | 解析音频播放直链或代理音频流（带 Range 支持，解决跨域与 Referer 限制） |
+
+### 2. WebSocket 同步协议（路径 `/ws?roomId=main&nickname=...`）
+
+- **服务端 → 客户端 (`WsServerMessage`)**：
+  - `{ type: "ROOM_SNAPSHOT", payload: RoomSnapshot }`（进房、重连、状态变更时广播）
+  - `{ type: "PLAYBACK_SYNC", payload: { playback: PlaybackState, serverTime: number } }`
+  - `{ type: "QUEUE_UPDATED", payload: { queue: QueueItem[] } }`
+  - `{ type: "MEMBERS_UPDATED", payload: { members: RoomMember[] } }`
+  - `{ type: "ERROR", payload: { code: ErrorCode, message: string } }`
+  - `{ type: "PONG", payload: { clientTime: number, serverTime: number } }`
+
+- **客户端 → 服务端 (`WsClientMessage`)**：
+  - `{ type: "PING", payload: { clientTime: number } }`
+  - `{ type: "ENQUEUE", payload: { track: Track, playNext?: boolean } }`
+  - `{ type: "PLAY" }` / `{ type: "PAUSE" }` / `{ type: "SEEK", payload: { positionSec: number } }`
+  - `{ type: "NEXT" }`（切到队列下一首；当前曲目播完由服务端定时器或客户端上报触发防抖推进）
+  - `{ type: "TRACK_ENDED", payload: { queueId: string } }`（幂等处理：仅当 `currentItem.queueId === queueId` 时推进下一首）
+  - `{ type: "REMOVE_QUEUE_ITEM", payload: { queueId: string } }`
+
+---
 
 ## 五、错误码约定
 
 | 错误码 | 含义 | 处理方式 |
 | --- | --- | --- |
-| 待填写 | 待填写 | 待填写 |
+| `ERR_ROOM_NOT_FOUND` | 房间不存在或已销毁 | 提示用户或自动重定向至主房间 `/room/main` |
+| `ERR_SONG_UNAVAILABLE` | 歌曲无版权/VIP 受限/播放链接解析失败 | 房间广播提示不可播原因，自动跳过至队列下一首 |
+| `ERR_QQ_AUTH_EXPIRED` | QQ 音乐登录态失效或过期 | 提示重新扫码或更新 Cookie，不影响公共听歌与搜索 |
+| `ERR_QQ_AUTH_REQUIRED` | 访问个人收藏歌单但未提供有效会话 | 引导打开“登录 QQ 音乐 / 歌单授权”面板 |
+| `ERR_INVALID_PAYLOAD` | 请求参数或 WS 消息格式非法 | 返回 400 / WS `ERROR`，忽略非法指令 |
+| `ERR_UPSTREAM_FAILED` | 上游 QQ 音乐接口超时或网络异常 | 返回友好错误提示并记录服务端告警，不崩溃 |
+
+---
 
 ## 六、契约变更记录
 
-（待填写：冻结后任何变更须在此登记，并通知所有活跃子会话。）
+- `2026-12-01`：初版契约冻结（`T01`~`T04` 严格遵循本契约执行）。
