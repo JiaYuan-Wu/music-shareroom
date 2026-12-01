@@ -162,3 +162,8 @@ export type ErrorCode =
   - `POST /api/netease/auth/cookie` & `GET /api/netease/auth/status`（Header `X-Netease-Session`）
   - `GET /api/netease/playlists` & `GET /api/netease/playlists/:playlistId/tracks`
   - `GET /api/netease/stream/:id`（支持 `X-Netease-Session`、`?session=` 与服务端最近有效网易云会话回落，支持 `Range` 转发）
+- `2026-12-01`：三期扩展（用户确认 `全选 A，已播历史保留 200 首`）：
+  - `RoomSnapshot` 新增 `history: QueueItem[]`（最多 200 首）、`playMode: 'sequence' | 'single_loop'`、`autoRecommend: boolean`、`chatMessages: ChatMessage[]`（最多 50 条）；
+  - WS 新增 `SEND_CHAT`、`SET_PLAY_MODE`、`SET_AUTO_RECOMMEND`、`REQUEUE_HISTORY` 及服务端 `CHAT_MESSAGE`；
+  - 新增 `GET /api/qq/recommend`（QQ 音乐推荐/猜你喜欢曲目，支持未登录降级）；`/api/qq/stream/:mid` 与 `/api/netease/stream/:id` 支持 `?quality=standard|hq|sq`（不支持时自动降级）；
+  - 双平台 `SessionStore` 支持本地 `.data/` 文件持久化（测试环境默认关闭或隔离）；前端 `localStorage` 持久化昵称、`sessionToken`、音质与 Web Audio 音效预设。
