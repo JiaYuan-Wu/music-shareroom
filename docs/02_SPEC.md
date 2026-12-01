@@ -22,6 +22,7 @@
 | QQ 音乐接口与扫码登录模式 | 参考 `Suxiaoqinx/QQMusicapi` / `jsososo/QQMusicApi`（底层基于 `axios` + `qrcode`） | MIT | 高 | **参考封装为内置 Adapter**：借鉴其 `qrsig` 扫码轮询与 `uin`/`qqmusic_key` Cookie 机制，封装为可切换真实/Mock 的统一 `QQMusicAdapter`，避免强依赖外部独立进程 |
 | 前端响应式 UI | `react` + `vite` + `tailwindcss` | MIT | 极高 | **采用**：移动端/PC 端一套响应式页面，构建产物由后端统一托管在 `/` 与 `/room/:id` |
 | 测试框架 | `vitest` + `supertest` | MIT | 极高 | **采用**：TypeScript 原生支持，单测与接口集成测试统一运行 |
+| 网易云音乐接口库 | `@neteasecloudmusicapienhanced/api` (`4.41.1`) vs 手写 `axios` | MIT | 高 | **采用 `@neteasecloudmusicapienhanced/api`**：免去手写 `weapi`/`eapi` 加密，内置扫码登录、歌单与音频直链能力，封装为可切换 Mock 的 `NeteaseMusicAdapter` |
 
 ### 调研结论
 
@@ -42,7 +43,7 @@ export interface Track {
   album?: string;       // 专辑名
   coverUrl?: string;    // 封面图 URL
   durationSec: number;  // 时长（秒），未知时为 0
-  source: 'qq' | 'mock';
+  source: 'qq' | 'netease' | 'mock';
 }
 
 export interface QueueItem {
@@ -156,3 +157,8 @@ export type ErrorCode =
 - `2026-12-01`：初版契约冻结（`T01`~`T04` 严格遵循本契约执行）。
 - `2026-12-01`：细化 `/api/qq/stream/:mid` 支持 `?session=` 查询参数及服务端最近有效已登录 VIP 会话回落，确保同房无 VIP 成员也能同步收听。
 - `2026-12-01`：新增 `POST /api/qq/playlists/:playlistId/tracks`（已登录用户将听到喜欢的歌曲加入自己的 QQ 歌单）。
+- `2026-12-01`：二期扩展（用户确认 `1A 2A 3A 4A`）：引入 `@neteasecloudmusicapienhanced/api`（MIT），扩展 `Track.source` 支持 `'netease'`，新增 `NeteaseAuthStatus`、`ERR_NETEASE_AUTH_REQUIRED` / `ERR_NETEASE_AUTH_EXPIRED` 及 `/api/netease/*` 接口：
+  - `POST /api/netease/auth/qrcode` & `GET /api/netease/auth/qrcode/status?qrKey=...`
+  - `POST /api/netease/auth/cookie` & `GET /api/netease/auth/status`（Header `X-Netease-Session`）
+  - `GET /api/netease/playlists` & `GET /api/netease/playlists/:playlistId/tracks`
+  - `GET /api/netease/stream/:id`（支持 `X-Netease-Session`、`?session=` 与服务端最近有效网易云会话回落，支持 `Range` 转发）
