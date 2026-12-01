@@ -1,0 +1,260 @@
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import request from 'supertest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { WebSocket } from 'ws';
+import { createApp } from '../src/server/app.js';
+import { attachWsHub } from '../src/server/wsHub.js';
+import type { Track, WsServerMessage } from '../src/shared/types.js';
+
+function createWsQueue(ws: WebSocket) {
+  const buffer: WsServerMessage[] = [];
+  const waiters: Array<(msg: WsServerMessage) => void> = [];
+
+  ws.on('message', (data) => {
+    const msg = JSON.parse(data.toString('utf8')) as WsServerMessage;
+    const waiter = waiters.shift();
+    if (waiter) {
+      waiter(msg);
+    } else {
+      buffer.push(msg);
+    }
+  });
+
+  const nextMessage = (timeoutMs = 3000): Promise<WsServerMessage> => {
+    if (buffer.length > 0) {
+      return Promise.resolve(buffer.shift()!);
+    }
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        const idx = waiters.indexOf(onMsg);
+        if (idx >= 0) waiters.splice(idx, 1);
+        reject(new Error(`Timed out waiting for WS message after ${timeoutMs}ms`));
+      }, timeoutMs);
+
+      const onMsg = (msg: WsServerMessage) => {
+        clearTimeout(timer);
+        resolve(msg);
+      };
+      waiters.push(onMsg);
+    });
+  };
+
+  const waitForType = async <T extends WsServerMessage['type']>(
+    type: T,
+    timeoutMs = 3000,
+  ): Promise<Extract<WsServerMessage, { type: T }>> => {
+    const deadline = Date.now() + timeoutMs;
+    while (true) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        throw new Error(`Timed out waiting for WS message type ${type}`);
+      }
+      const msg = await nextMessage(remaining);
+      if (msg.type === type) {
+        return msg as Extract<WsServerMessage, { type: T }>;
+      }
+    }
+  };
+
+  return { nextMessage, waitForType };
+}
+
+function connectWs(url: string): Promise<{
+  ws: WebSocket;
+  queue: ReturnType<typeof createWsQueue>;
+}> {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(url);
+    const queue = createWsQueue(ws);
+    ws.once('open', () => resolve({ ws, queue }));
+    ws.once('error', reject);
+  });
+}
+
+describe('Full-stack Integration & E2E (T04)', () => {
+  let server: http.Server;
+  let baseUrl: string;
+  let wsBaseUrl: string;
+  const openSockets: WebSocket[] = [];
+
+  beforeEach(async () => {
+    const { app, roomManager } = createApp({
+      qqMusicOptions: { mockMode: true },
+    });
+    server = http.createServer(app);
+    attachWsHub(server, roomManager);
+
+    await new Promise<void>((resolve) => {
+      server.listen(0, '127.0.0.1', () => resolve());
+    });
+    const addr = server.address() as AddressInfo;
+    baseUrl = `http://127.0.0.1:${addr.port}`;
+    wsBaseUrl = `ws://127.0.0.1:${addr.port}`;
+  });
+
+  afterEach(async () => {
+    for (const ws of openSockets.splice(0)) {
+      if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+        ws.close();
+      }
+    }
+    await new Promise<void>((resolve, reject) => {
+      server.close((err) => (err ? reject(err) : resolve()));
+    });
+  });
+
+  it('TC-01: 客户端 A/B 同房连接 /ws?roomId=main，A 搜索并点歌入队，B 收到队列与播放同步推送', async () => {
+    const clientA = await connectWs(`${wsBaseUrl}/ws?roomId=main&nickname=Alice`);
+    openSockets.push(clientA.ws);
+    const snapA = await clientA.queue.waitForType('ROOM_SNAPSHOT');
+    expect(snapA.payload.roomId).toBe('main');
+    expect(snapA.payload.members).toHaveLength(1);
+
+    const clientB = await connectWs(`${wsBaseUrl}/ws?roomId=main&nickname=Bob`);
+    openSockets.push(clientB.ws);
+    const snapB = await clientB.queue.waitForType('ROOM_SNAPSHOT');
+    expect(snapB.payload.roomId).toBe('main');
+    expect(snapB.payload.members).toHaveLength(2);
+
+    // 客户端 A 通过 HTTP 搜索歌曲
+    const searchRes = await request(baseUrl)
+      .get('/api/qq/search')
+      .query({ q: '周杰伦', limit: 3 });
+    expect(searchRes.status).toBe(200);
+    expect(searchRes.body.ok).toBe(true);
+    const tracks = searchRes.body.data.tracks as Track[];
+    expect(tracks.length).toBeGreaterThan(0);
+
+    const selectedTrack = tracks[0];
+    const secondTrack = tracks[1] ?? tracks[0];
+
+    // 客户端 A 点第一首歌入队（房间从 idle 立即开播，广播 ROOM_SNAPSHOT）
+    clientA.ws.send(
+      JSON.stringify({
+        type: 'ENQUEUE',
+        payload: { track: selectedTrack },
+      }),
+    );
+
+    const snapshotAfterEnqueue = await clientB.queue.waitForType('ROOM_SNAPSHOT');
+    expect(snapshotAfterEnqueue.payload.queue).toHaveLength(0);
+    expect(snapshotAfterEnqueue.payload.playback.status).toBe('playing');
+    expect(snapshotAfterEnqueue.payload.playback.currentItem?.track.mid).toBe(
+      selectedTrack.mid,
+    );
+    expect(snapshotAfterEnqueue.payload.playback.currentItem?.addedBy).toBe('Alice');
+    expect(snapshotAfterEnqueue.payload.playback.playUrl).toBe(
+      `/api/qq/stream/${encodeURIComponent(selectedTrack.mid)}`,
+    );
+
+    // 客户端 A 点第二首歌入队，B 收到 QUEUE_UPDATED
+    clientA.ws.send(
+      JSON.stringify({
+        type: 'ENQUEUE',
+        payload: { track: secondTrack },
+      }),
+    );
+    const queueMsgB = await clientB.queue.waitForType('QUEUE_UPDATED');
+    expect(queueMsgB.payload.queue).toHaveLength(1);
+    expect(queueMsgB.payload.queue[0].track.mid).toBe(secondTrack.mid);
+    expect(queueMsgB.payload.queue[0].addedBy).toBe('Alice');
+
+    // 客户端 A 暂停播放，B 收到 PLAYBACK_SYNC
+    clientA.ws.send(JSON.stringify({ type: 'PAUSE' }));
+    const playbackMsgB = await clientB.queue.waitForType('PLAYBACK_SYNC');
+    expect(playbackMsgB.payload.playback.status).toBe('paused');
+  });
+
+  it('TC-02: / 与 /room/custom-123 返回前端 SPA 页面，未授权 /api/qq/playlists 返回 401 ERR_QQ_AUTH_REQUIRED', async () => {
+    const homeRes = await request(baseUrl).get('/');
+    expect(homeRes.status).toBe(200);
+    expect(homeRes.headers['content-type']).toContain('text/html');
+    expect(homeRes.text).toContain('<div id="root"></div>');
+
+    const roomRes = await request(baseUrl).get('/room/custom-123');
+    expect(roomRes.status).toBe(200);
+    expect(roomRes.headers['content-type']).toContain('text/html');
+    expect(roomRes.text).toContain('<div id="root"></div>');
+
+    // /api 前缀的未知路径不应被 SPA 回退吞掉
+    const missingApiRes = await request(baseUrl).get('/api/unknown-endpoint');
+    expect(missingApiRes.status).toBe(404);
+
+    // 未授权访问歌单接口
+    const playlistRes = await request(baseUrl).get('/api/qq/playlists');
+    expect(playlistRes.status).toBe(401);
+    expect(playlistRes.body).toEqual({
+      ok: false,
+      error: {
+        code: 'ERR_QQ_AUTH_REQUIRED',
+        message: expect.any(String),
+      },
+    });
+  });
+
+  it('TC-03: Cookie 登录 -> 拉取歌单 -> /api/qq/stream/:mid 音频流代理及 ERR_SONG_UNAVAILABLE 容错不中断房间', async () => {
+    // 1. Cookie 登录
+    const loginRes = await request(baseUrl)
+      .post('/api/qq/auth/cookie')
+      .send({ cookie: 'uin=o123456789; qqmusic_key=mock_vip_key_999;' });
+    expect(loginRes.status).toBe(200);
+    expect(loginRes.body.ok).toBe(true);
+    const sessionToken = loginRes.body.data.sessionToken as string;
+    expect(sessionToken).toBeTruthy();
+    expect(loginRes.body.data.auth.authenticated).toBe(true);
+
+    // 2. 拉取歌单与歌单内曲目
+    const playlistsRes = await request(baseUrl)
+      .get('/api/qq/playlists')
+      .set('X-QQ-Session', sessionToken);
+    expect(playlistsRes.status).toBe(200);
+    expect(playlistsRes.body.ok).toBe(true);
+    const playlists = playlistsRes.body.data.playlists as Array<{ id: string; title: string }>;
+    expect(playlists.length).toBeGreaterThan(0);
+
+    const tracksRes = await request(baseUrl)
+      .get(`/api/qq/playlists/${playlists[0].id}/tracks`)
+      .set('X-QQ-Session', sessionToken);
+    expect(tracksRes.status).toBe(200);
+    expect(tracksRes.body.ok).toBe(true);
+    const tracks = tracksRes.body.data.tracks as Track[];
+    expect(tracks.length).toBeGreaterThan(0);
+
+    // 3. 音频流代理正常返回（含 Range 请求）
+    const streamRes = await request(baseUrl)
+      .get(`/api/qq/stream/${tracks[0].mid}`)
+      .query({ session: sessionToken });
+    expect(streamRes.status).toBe(200);
+    expect(streamRes.headers['content-type']).toContain('audio/wav');
+    expect(streamRes.headers['accept-ranges']).toBe('bytes');
+
+    const rangeRes = await request(baseUrl)
+      .get(`/api/qq/stream/${tracks[0].mid}`)
+      .set('Range', 'bytes=0-43');
+    expect(rangeRes.status).toBe(206);
+    expect(rangeRes.headers['content-range']).toMatch(/^bytes 0-43\/\d+$/);
+
+    // 4. 不可播曲目返回 ERR_SONG_UNAVAILABLE
+    const unavailRes = await request(baseUrl).get('/api/qq/stream/mock_unavailable');
+    expect(unavailRes.status).toBe(404);
+    expect(unavailRes.body).toEqual({
+      ok: false,
+      error: {
+        code: 'ERR_SONG_UNAVAILABLE',
+        message: expect.any(String),
+      },
+    });
+
+    // 5. 房间 WS 服务仍保持正常可用
+    const client = await connectWs(`${wsBaseUrl}/ws?roomId=main&nickname=Tester`);
+    openSockets.push(client.ws);
+    await client.queue.waitForType('ROOM_SNAPSHOT');
+
+    const clientTime = Date.now();
+    client.ws.send(JSON.stringify({ type: 'PING', payload: { clientTime } }));
+    const pong = await client.queue.waitForType('PONG');
+    expect(pong.payload.clientTime).toBe(clientTime);
+    expect(typeof pong.payload.serverTime).toBe('number');
+  });
+});

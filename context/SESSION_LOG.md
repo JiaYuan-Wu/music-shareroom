@@ -2,6 +2,12 @@
 
 > 按时间倒序记录。每次有效开发、排障或 `collect` 归档收尾时追加一条，确保任何新打开的 Agent 都能快速回溯脉络。
 
+## 2026-12-01 10:25 | Agent: Sub-Agent (T04) | 归档 前后端集成挂载、端到端联调测试与启动说明
+- **改动摘要**：交付文件 `src/server/app.ts, src/server/index.ts, tests/e2e.test.ts, README.md, .env.example`；对外接口：createApp(options?: CreateAppOptions) 默认挂载 /api/qq 与 dist/client SPA 回退；server 入口监听 HOST:PORT 并输出局域网访问地址
+- **交接与坑点备注**：createApp 中将默认 /api/qq 挂载置于 extraRouter 与 registerRoutes 之后，既支持单端口开箱即用，又兼容测试中通过 registerRoutes 注入自定义 /api/qq mock；wsHub 对 idle 房间首曲 ENQUEUE 广播 ROOM_SNAPSHOT（歌曲进入 playback.currentItem，待播队列 queue 为空），后续 ENQUEUE 才广播 QUEUE_UPDATED。
+- **验证结果**：门禁 3 白名单与门禁 4 erify_cmd 实测通过，已 Squash 合并至 `main`。
+- **遗留 / 下一步**：主会话在 main 执行 collect T04 完成硬校验合并与归档，随后生成 docs/04_REVIEW.md 收尾。
+
 ## 2026-12-01 10:15 | Agent: Sub-Agent (T02) | 归档 QQ音乐接口适配层（搜索/扫码Cookie登录/歌单/流代理）
 - **改动摘要**：交付文件 `src/server/qqmusic/types.ts, src/server/qqmusic/sessionStore.ts, src/server/qqmusic/adapter.ts, src/server/qqmusic/mockAdapter.ts, src/server/qqmusic/router.ts, tests/qqmusic.test.ts`；对外接口：createQQMusicRouter(options?), QQMusicAdapter, MockQQMusicAdapter, SessionStore, QQMusicError, IQQMusicAdapter
 - **交接与坑点备注**：createQQMusicRouter 默认在 NODE_ENV=test 或 QQ_MOCK_MODE=1 时启用 MockQQMusicAdapter；/stream/:mid 支持 X-QQ-Session 或 ?session= 并自动回落 sessionStore.getLatestActiveSession()；Express v5 中 req.params 字段类型为 string | string[]，需做 typeof === 'string' 校验。

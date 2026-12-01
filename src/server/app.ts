@@ -1,11 +1,19 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import cors from 'cors';
 import express, { type Express, type Router } from 'express';
+import {
+  createQQMusicRouter,
+  type QQMusicRouterOptions,
+} from './qqmusic/router.js';
 import { RoomManager } from './roomManager.js';
 
 export interface CreateAppOptions {
   roomManager?: RoomManager;
   extraRouter?: Router;
   registerRoutes?: (app: Express, roomManager: RoomManager) => void;
+  qqMusicOptions?: QQMusicRouterOptions;
+  clientDistDir?: string;
 }
 
 export function createApp(options: CreateAppOptions = {}): {
@@ -42,6 +50,32 @@ export function createApp(options: CreateAppOptions = {}): {
 
   if (options.registerRoutes) {
     options.registerRoutes(app, roomManager);
+  }
+
+  app.use('/api/qq', createQQMusicRouter(options.qqMusicOptions));
+
+  const clientDistDir =
+    options.clientDistDir ?? path.resolve(process.cwd(), 'dist', 'client');
+  const indexHtmlPath = path.join(clientDistDir, 'index.html');
+
+  if (fs.existsSync(clientDistDir)) {
+    app.use(express.static(clientDistDir));
+    app.get('*', (req, res, next) => {
+      if (
+        req.path === '/api' ||
+        req.path.startsWith('/api/') ||
+        req.path === '/ws' ||
+        req.path.startsWith('/ws/')
+      ) {
+        next();
+        return;
+      }
+      if (fs.existsSync(indexHtmlPath)) {
+        res.sendFile(indexHtmlPath);
+        return;
+      }
+      next();
+    });
   }
 
   return { app, roomManager };

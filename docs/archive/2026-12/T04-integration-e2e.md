@@ -1,8 +1,8 @@
-﻿---
+---
 task_id: T04
 title: 前后端集成挂载、端到端联调测试与启动说明
 wave: 3
-status: READY
+status: ARCHIVED
 branch: feat/T04-integration-e2e
 ---
 
@@ -48,14 +48,20 @@ branch: feat/T04-integration-e2e
 <!-- HANDOVER-START -->
 ```json
 {
-  "status": "PENDING",
-  "mve_passed": false,
-  "delivered_files": [],
-  "public_interface": "",
-  "mve_evidence": "",
+  "status": "READY_FOR_MERGE",
+  "mve_passed": true,
+  "delivered_files": [
+    "src/server/app.ts",
+    "src/server/index.ts",
+    "tests/e2e.test.ts",
+    "README.md",
+    ".env.example"
+  ],
+  "public_interface": "createApp(options?: CreateAppOptions) 默认挂载 /api/qq 与 dist/client SPA 回退；server 入口监听 HOST:PORT 并输出局域网访问地址",
+  "mve_evidence": "npm.cmd run build:client && npx.cmd vitest run: 4 test files passed, 22 tests passed (tests/roomManager.test.ts 5, tests/e2e.test.ts 3, tests/qqmusic.test.ts 10, tests/clientSync.test.ts 4); npx.cmd tsc --noEmit exited 0.",
   "blockers": "",
-  "next_action": "",
-  "context_notes": ""
+  "next_action": "主会话在 main 执行 collect T04 完成硬校验合并与归档，随后生成 docs/04_REVIEW.md 收尾。",
+  "context_notes": "createApp 中将默认 /api/qq 挂载置于 extraRouter 与 registerRoutes 之后，既支持单端口开箱即用，又兼容测试中通过 registerRoutes 注入自定义 /api/qq mock；wsHub 对 idle 房间首曲 ENQUEUE 广播 ROOM_SNAPSHOT（歌曲进入 playback.currentItem，待播队列 queue 为空），后续 ENQUEUE 才广播 QUEUE_UPDATED。"
 }
 ```
 <!-- HANDOVER-END -->
