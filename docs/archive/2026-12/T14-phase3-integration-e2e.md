@@ -1,8 +1,8 @@
-﻿---
+---
 task_id: T14
 title: 三期集成挂载、空闲推荐续播联调与全量端到端测试
 wave: 3
-status: READY
+status: ARCHIVED
 branch: feat/T14-phase3-integration-e2e
 ---
 
@@ -45,14 +45,17 @@ branch: feat/T14-phase3-integration-e2e
 <!-- HANDOVER-START -->
 ```json
 {
-  "status": "PENDING",
-  "mve_passed": false,
-  "delivered_files": [],
-  "public_interface": "",
-  "mve_evidence": "",
+  "status": "READY_FOR_MERGE",
+  "mve_passed": true,
+  "delivered_files": [
+    "src/server/app.ts",
+    "tests/e2e.test.ts"
+  ],
+  "public_interface": "createApp() 共享 qqAdapter/qqSessionStore 并挂载 roomManager.setRecommendProvider；tests/e2e.test.ts 覆盖 TC-01~TC-07",
+  "mve_evidence": "npm.cmd run build:client && npx.cmd vitest run && npx.cmd tsc --noEmit 全部通过（5 个测试文件，61 个用例 100% 通过）",
   "blockers": "",
-  "next_action": "",
-  "context_notes": ""
+  "next_action": "主会话执行 collect T14 校验合并并归档",
+  "context_notes": "createApp 中共享实例化 qqAdapter 与 qqSessionStore 并传给 createQQMusicRouter，确保 recommendProvider 能复用当前最新活跃 QQ 会话并避开 recentTracks。"
 }
 ```
 <!-- HANDOVER-END -->

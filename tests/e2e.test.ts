@@ -339,4 +339,172 @@ describe('Full-stack Integration & E2E (T04)', () => {
     expect(streamRes.headers['content-type']).toContain('audio/wav');
     expect(streamRes.headers['accept-ranges']).toBe('bytes');
   });
+
+  it('TC-06: 开启 autoRecommend 播完自动推荐续播，history 支持 REQUEUE_HISTORY，SEND_CHAT 双端实时收到', async () => {
+    const clientA = await connectWs(`${wsBaseUrl}/ws?roomId=phase3-main&nickname=Alice`);
+    openSockets.push(clientA.ws);
+    await clientA.queue.waitForType('ROOM_SNAPSHOT');
+
+    const clientB = await connectWs(`${wsBaseUrl}/ws?roomId=phase3-main&nickname=Bob`);
+    openSockets.push(clientB.ws);
+    await clientB.queue.waitForType('ROOM_SNAPSHOT');
+
+    const searchRes = await request(baseUrl)
+      .get('/api/qq/search')
+      .query({ q: '周杰伦', limit: 2 });
+    expect(searchRes.status).toBe(200);
+    const tracks = searchRes.body.data.tracks as Track[];
+    expect(tracks.length).toBeGreaterThan(0);
+    const firstTrack = tracks[0];
+
+    // 确保开启 autoRecommend 并点播第一首歌
+    clientA.ws.send(
+      JSON.stringify({
+        type: 'SET_AUTO_RECOMMEND',
+        payload: { enabled: true },
+      }),
+    );
+    await Promise.all([
+      clientA.queue.waitForType('ROOM_SNAPSHOT'),
+      clientB.queue.waitForType('ROOM_SNAPSHOT'),
+    ]);
+
+    clientA.ws.send(
+      JSON.stringify({
+        type: 'ENQUEUE',
+        payload: { track: firstTrack },
+      }),
+    );
+    const [playingSnapA, playingSnapB] = await Promise.all([
+      clientA.queue.waitForType('ROOM_SNAPSHOT'),
+      clientB.queue.waitForType('ROOM_SNAPSHOT'),
+    ]);
+    expect(playingSnapA.payload.playback.status).toBe('playing');
+    expect(playingSnapB.payload.playback.status).toBe('playing');
+    const endedQueueId = playingSnapA.payload.playback.currentItem!.queueId;
+
+    // 曲目播完触发 TRACK_ENDED -> 先进入 idle 并记录 history，随后自动推荐续播并广播 ROOM_SNAPSHOT
+    clientA.ws.send(
+      JSON.stringify({
+        type: 'TRACK_ENDED',
+        payload: { queueId: endedQueueId },
+      }),
+    );
+
+    const waitForAutoRecommendSnapshot = async (
+      queue: ReturnType<typeof createWsQueue>,
+    ) => {
+      const deadline = Date.now() + 3000;
+      while (Date.now() < deadline) {
+        const snap = await queue.waitForType('ROOM_SNAPSHOT', deadline - Date.now());
+        if (
+          snap.payload.playback.status === 'playing' &&
+          snap.payload.playback.currentItem?.addedBy === '自动推荐'
+        ) {
+          return snap;
+        }
+      }
+      throw new Error('Timed out waiting for auto-recommend ROOM_SNAPSHOT');
+    };
+
+    const [recSnapA, recSnapB] = await Promise.all([
+      waitForAutoRecommendSnapshot(clientA.queue),
+      waitForAutoRecommendSnapshot(clientB.queue),
+    ]);
+
+    for (const snap of [recSnapA, recSnapB]) {
+      expect(snap.payload.playback.status).toBe('playing');
+      expect(snap.payload.playback.currentItem?.addedBy).toBe('自动推荐');
+      expect(snap.payload.playback.currentItem?.track.mid).not.toBe(firstTrack.mid);
+      expect(snap.payload.history.length).toBeGreaterThanOrEqual(1);
+      expect(snap.payload.history[0].queueId).toBe(endedQueueId);
+      expect(snap.payload.history[0].track.mid).toBe(firstTrack.mid);
+    }
+
+    // 通过 REQUEUE_HISTORY 重新点歌入队
+    clientA.ws.send(
+      JSON.stringify({
+        type: 'REQUEUE_HISTORY',
+        payload: { queueId: endedQueueId },
+      }),
+    );
+    const [requeueMsgA, requeueMsgB] = await Promise.all([
+      clientA.queue.waitForType('QUEUE_UPDATED'),
+      clientB.queue.waitForType('QUEUE_UPDATED'),
+    ]);
+    expect(requeueMsgA.payload.queue).toHaveLength(1);
+    expect(requeueMsgA.payload.queue[0].track.mid).toBe(firstTrack.mid);
+    expect(requeueMsgA.payload.queue[0].addedBy).toBe('Alice');
+    expect(requeueMsgB.payload.queue).toHaveLength(1);
+    expect(requeueMsgB.payload.queue[0].track.mid).toBe(firstTrack.mid);
+
+    // SEND_CHAT 消息双端实时收到 CHAT_MESSAGE
+    clientA.ws.send(
+      JSON.stringify({
+        type: 'SEND_CHAT',
+        payload: { text: '大家一起听歌' },
+      }),
+    );
+    const [chatA, chatB] = await Promise.all([
+      clientA.queue.waitForType('CHAT_MESSAGE'),
+      clientB.queue.waitForType('CHAT_MESSAGE'),
+    ]);
+    expect(chatA.payload.text).toBe('大家一起听歌');
+    expect(chatA.payload.nickname).toBe('Alice');
+    expect(chatB.payload.text).toBe('大家一起听歌');
+    expect(chatB.payload.nickname).toBe('Alice');
+  });
+
+  it('TC-07: 关闭 autoRecommend 时播完安全进入 idle，GET /api/qq/recommend 返回有效推荐曲目', async () => {
+    const recommendRes = await request(baseUrl).get('/api/qq/recommend');
+    expect(recommendRes.status).toBe(200);
+    expect(recommendRes.body.ok).toBe(true);
+    const recTracks = recommendRes.body.data.tracks as Track[];
+    expect(Array.isArray(recTracks)).toBe(true);
+    expect(recTracks.length).toBeGreaterThan(0);
+    expect(recTracks[0].mid).toBeTruthy();
+
+    const clientA = await connectWs(`${wsBaseUrl}/ws?roomId=phase3-idle&nickname=Alice`);
+    openSockets.push(clientA.ws);
+    await clientA.queue.waitForType('ROOM_SNAPSHOT');
+
+    clientA.ws.send(
+      JSON.stringify({
+        type: 'SET_AUTO_RECOMMEND',
+        payload: { enabled: false },
+      }),
+    );
+    const disabledSnap = await clientA.queue.waitForType('ROOM_SNAPSHOT');
+    expect(disabledSnap.payload.autoRecommend).toBe(false);
+
+    clientA.ws.send(
+      JSON.stringify({
+        type: 'ENQUEUE',
+        payload: { track: recTracks[0] },
+      }),
+    );
+    const playingSnap = await clientA.queue.waitForType('ROOM_SNAPSHOT');
+    expect(playingSnap.payload.playback.status).toBe('playing');
+    const queueId = playingSnap.payload.playback.currentItem!.queueId;
+
+    clientA.ws.send(
+      JSON.stringify({
+        type: 'TRACK_ENDED',
+        payload: { queueId },
+      }),
+    );
+    const idleSnap = await clientA.queue.waitForType('ROOM_SNAPSHOT');
+    expect(idleSnap.payload.playback.status).toBe('idle');
+    expect(idleSnap.payload.playback.currentItem).toBeNull();
+    expect(idleSnap.payload.autoRecommend).toBe(false);
+    expect(idleSnap.payload.history).toHaveLength(1);
+    expect(idleSnap.payload.history[0].queueId).toBe(queueId);
+
+    // 稍作等待确认不会触发异步推荐续播
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const roomRes = await request(baseUrl).get('/api/rooms/phase3-idle');
+    expect(roomRes.status).toBe(200);
+    expect(roomRes.body.data.playback.status).toBe('idle');
+    expect(roomRes.body.data.playback.currentItem).toBeNull();
+  });
 });

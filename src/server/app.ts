@@ -6,10 +6,13 @@ import {
   createNeteaseRouter,
   type NeteaseRouterOptions,
 } from './netease/router.js';
+import { QQMusicAdapter } from './qqmusic/adapter.js';
+import { MockQQMusicAdapter } from './qqmusic/mockAdapter.js';
 import {
   createQQMusicRouter,
   type QQMusicRouterOptions,
 } from './qqmusic/router.js';
+import { SessionStore } from './qqmusic/sessionStore.js';
 import { RoomManager } from './roomManager.js';
 
 export interface CreateAppOptions {
@@ -27,6 +30,28 @@ export function createApp(options: CreateAppOptions = {}): {
 } {
   const app = express();
   const roomManager = options.roomManager ?? new RoomManager();
+  const useQQMock =
+    options.qqMusicOptions?.mockMode ??
+    (process.env.NODE_ENV === 'test' || process.env.QQ_MOCK_MODE === '1');
+  const qqAdapter =
+    options.qqMusicOptions?.adapter ??
+    (useQQMock ? new MockQQMusicAdapter() : new QQMusicAdapter());
+  const qqSessionStore =
+    options.qqMusicOptions?.sessionStore ?? new SessionStore();
+
+  roomManager.setRecommendProvider(async (_roomId, recentTracks) => {
+    try {
+      const session = qqSessionStore.getLatestActiveSession() ?? undefined;
+      const tracks = await qqAdapter.getRecommendTracks(session);
+      if (tracks.length === 0) {
+        return null;
+      }
+      const recentMids = new Set(recentTracks.map((t) => t.mid));
+      return tracks.find((t) => !recentMids.has(t.mid)) ?? tracks[0];
+    } catch {
+      return null;
+    }
+  });
 
   app.use(cors());
   app.use(express.json());
@@ -57,7 +82,14 @@ export function createApp(options: CreateAppOptions = {}): {
     options.registerRoutes(app, roomManager);
   }
 
-  app.use('/api/qq', createQQMusicRouter(options.qqMusicOptions));
+  app.use(
+    '/api/qq',
+    createQQMusicRouter({
+      ...options.qqMusicOptions,
+      adapter: qqAdapter,
+      sessionStore: qqSessionStore,
+    }),
+  );
   app.use('/api/netease', createNeteaseRouter(options.neteaseOptions));
 
   const clientDistDir =

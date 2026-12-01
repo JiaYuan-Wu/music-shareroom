@@ -2,6 +2,12 @@
 
 > 按时间倒序记录。每次有效开发、排障或 `collect` 归档收尾时追加一条，确保任何新打开的 Agent 都能快速回溯脉络。
 
+## 2026-12-01 14:03 | Agent: Sub-Agent (T14) | 归档 三期集成挂载、空闲推荐续播联调与全量端到端测试
+- **改动摘要**：交付文件 `src/server/app.ts, tests/e2e.test.ts`；对外接口：createApp() 共享 qqAdapter/qqSessionStore 并挂载 roomManager.setRecommendProvider；tests/e2e.test.ts 覆盖 TC-01~TC-07
+- **交接与坑点备注**：createApp 中共享实例化 qqAdapter 与 qqSessionStore 并传给 createQQMusicRouter，确保 recommendProvider 能复用当前最新活跃 QQ 会话并避开 recentTracks。
+- **验证结果**：门禁 3 白名单与门禁 4 erify_cmd 实测通过，已 Squash 合并至 `main`。
+- **遗留 / 下一步**：主会话执行 collect T14 校验合并并归档
+
 ## 2026-12-01 14:00 | Agent: Sub-Agent (T12) | 归档 服务端会话持久化、音质切换与 QQ 推荐歌单接口
 - **改动摘要**：交付文件 `src/server/qqmusic/types.ts, src/server/qqmusic/sessionStore.ts, src/server/qqmusic/adapter.ts, src/server/qqmusic/mockAdapter.ts, src/server/qqmusic/router.ts, src/server/netease/types.ts, src/server/netease/sessionStore.ts, src/server/netease/adapter.ts, src/server/netease/mockAdapter.ts, src/server/netease/router.ts, tests/qqmusic.test.ts, tests/netease.test.ts`；对外接口：SessionStore(persistPath?) / NeteaseSessionStore(persistPath?); GET /api/qq/stream/:mid?quality=standard|hq|sq & GET /api/netease/stream/:id?quality=standard|hq|sq; GET /api/qq/recommend
 - **交接与坑点备注**：SessionStore 在 NODE_ENV !== 'test' 时默认落盘到 .data/qq_sessions.json 与 .data/netease_sessions.json，测试环境未显式传 persistPath 时不落盘；QQ 音乐和网易云的音质解析均支持非法值回落 standard 及高音质无链接自动降级；GET /api/qq/recommend 支持主推荐接口失败后自动回落公开热门歌单。
