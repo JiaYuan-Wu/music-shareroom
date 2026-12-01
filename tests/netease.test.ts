@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/server/app.js';
@@ -386,6 +389,102 @@ describe('Netease Music Adapter & Router (T08)', () => {
       await expect(adapter.resolvePlayUrl(999999, session)).rejects.toThrow(
         NeteaseMusicError,
       );
+    });
+  });
+});
+
+describe('Netease Music T12 (SessionPersist & Quality)', () => {
+  it('TC-01: NeteaseSessionStore 支持持久化写入与重建恢复，损坏文件安全忽略', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'netease-session-test-'));
+    const persistFile = join(dir, 'nested', 'netease_sessions.json');
+    try {
+      const store1 = new NeteaseSessionStore(persistFile);
+      const created = store1.createSession({
+        cookieString: 'MUSIC_U=persist_ne_secret; __csrf=xyz',
+        uid: '55667788',
+        nickname: '网易云持久化用户',
+        authMode: 'cookie',
+      });
+
+      const store2 = new NeteaseSessionStore(persistFile);
+      const restored = store2.getSession(created.sessionToken);
+      expect(restored).not.toBeNull();
+      expect(restored?.uid).toBe('55667788');
+      expect(store2.getLatestActiveSession()?.sessionToken).toBe(
+        created.sessionToken,
+      );
+      expect(JSON.stringify(store2.toAuthStatus(restored))).not.toContain(
+        'persist_ne_secret',
+      );
+
+      writeFileSync(persistFile, 'not-json', 'utf8');
+      const store3 = new NeteaseSessionStore(persistFile);
+      expect(store3.getLatestActiveSession()).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('TC-01 & TC-02: /stream/:id 支持 ?quality=sq 及非法 quality 回落到 standard，无损不可用自动降级', async () => {
+    const sessionStore = new NeteaseSessionStore();
+    const mockAdapter = new MockNeteaseMusicAdapter();
+    const spy = vi.spyOn(mockAdapter, 'resolvePlayUrl');
+    const { app } = createApp({
+      registerRoutes: (expressApp) => {
+        expressApp.use(
+          '/api/netease',
+          createNeteaseRouter({
+            adapter: mockAdapter,
+            sessionStore,
+            mockMode: true,
+          }),
+        );
+      },
+    });
+
+    const sqRes = await request(app)
+      .get('/api/netease/stream/186016')
+      .query({ quality: 'sq' });
+    expect(sqRes.status).toBe(200);
+    expect(spy).toHaveBeenNthCalledWith(1, '186016', undefined, 'sq');
+
+    const badRes = await request(app)
+      .get('/api/netease/stream/186016')
+      .query({ quality: 'invalid_quality' });
+    expect(badRes.status).toBe(200);
+    expect(spy).toHaveBeenNthCalledWith(2, '186016', undefined, 'standard');
+
+    // 验证 NeteaseMusicAdapter lossless 无 url 时自动降级 standard
+    const songUrlMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        status: 200,
+        body: { code: 200, data: [{ url: null }] },
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        body: {
+          code: 200,
+          data: [{ url: 'https://m8.music.126.net/fallback.mp3', type: 'mp3' }],
+        },
+      });
+    const realAdapter = new NeteaseMusicAdapter({
+      song_url_v1: songUrlMock,
+    } as unknown as NeteaseApiClient);
+
+    const resolved = await realAdapter.resolvePlayUrl(186016, undefined, 'sq');
+    expect(songUrlMock).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ id: 186016, level: 'lossless' }),
+    );
+    expect(songUrlMock).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ id: 186016, level: 'standard' }),
+    );
+    expect(resolved).toEqual({
+      type: 'url',
+      url: 'https://m8.music.126.net/fallback.mp3',
+      contentType: 'audio/mpeg',
     });
   });
 });

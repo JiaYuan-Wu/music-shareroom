@@ -1,4 +1,5 @@
 import type {
+  AudioQuality,
   ErrorCode,
   NeteaseAuthStatus,
   PlaylistSummary,
@@ -64,6 +65,7 @@ export interface INeteaseMusicAdapter {
   resolvePlayUrl(
     id: string | number,
     session?: NeteaseSessionData,
+    quality?: AudioQuality,
   ): Promise<NeteaseStreamResolveResult>;
 }
 

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import axios, { type AxiosInstance } from 'axios';
 import QRCode from 'qrcode';
-import type { PlaylistSummary, Track } from '../../shared/types.js';
+import type { AudioQuality, PlaylistSummary, Track } from '../../shared/types.js';
 import {
   QQMusicError,
   type IQQMusicAdapter,
@@ -683,9 +683,90 @@ export class QQMusicAdapter implements IQQMusicAdapter {
     }
   }
 
+  private normalizeQuality(quality?: AudioQuality | string): AudioQuality {
+    if (quality === 'hq' || quality === 'sq' || quality === 'standard') {
+      return quality;
+    }
+    return 'standard';
+  }
+
+  private getQualityFilenames(mid: string, quality: AudioQuality): string[] {
+    if (quality === 'sq') {
+      return [`F000${mid}.flac`, `M800${mid}.mp3`, `M500${mid}.mp3`];
+    }
+    if (quality === 'hq') {
+      return [`M800${mid}.mp3`, `M500${mid}.mp3`];
+    }
+    return [];
+  }
+
+  private inferContentType(purl: string): string {
+    const lower = purl.toLowerCase();
+    if (lower.includes('.flac')) return 'audio/flac';
+    if (lower.includes('.m4a') || lower.includes('.mp4')) return 'audio/mp4';
+    return 'audio/mpeg';
+  }
+
+  private async requestVkey(
+    cleanMid: string,
+    session?: QQSessionData,
+    filenames?: string[],
+  ): Promise<{ purl: string; sip: string } | null> {
+    const hasFilenames = Boolean(filenames && filenames.length > 0);
+    const resp = await this.http.post(
+      'https://u.y.qq.com/cgi-bin/musicu.fcg',
+      {
+        comm: {
+          uin: session?.uin ?? '0',
+          format: 'json',
+          ct: 24,
+          cv: 0,
+        },
+        req: {
+          module: 'music.vkey.GetVkey',
+          method: 'UrlGetVkey',
+          param: {
+            guid: 'music-shareroom',
+            songmid: hasFilenames ? filenames!.map(() => cleanMid) : [cleanMid],
+            songtype: hasFilenames ? filenames!.map(() => 0) : [0],
+            ...(hasFilenames ? { filename: filenames } : {}),
+            uin: session?.uin ?? '0',
+            loginflag: session ? 1 : 0,
+            platform: '20',
+          },
+        },
+      },
+      {
+        headers: {
+          ...QQ_HEADERS,
+          'Content-Type': 'application/json',
+          ...(session ? { Cookie: session.cookieString } : {}),
+        },
+      },
+    );
+
+    const list: unknown[] = Array.isArray(resp.data?.req?.data?.midurlinfo)
+      ? resp.data.req.data.midurlinfo
+      : [];
+    const matched = list.find(
+      (item): item is Record<string, unknown> =>
+        typeof item === 'object' &&
+        item !== null &&
+        Boolean(String((item as Record<string, unknown>).purl ?? '').trim()),
+    );
+    if (!matched) {
+      return null;
+    }
+    const purl = String(matched.purl ?? '').trim();
+    const sip: string =
+      resp.data?.req?.data?.sip?.[0] || 'https://ws.stream.qqmusic.qq.com/';
+    return { purl, sip };
+  }
+
   async resolvePlayUrl(
     mid: string,
     session?: QQSessionData,
+    quality?: AudioQuality,
   ): Promise<StreamResolveResult> {
     const cleanMid = mid.trim();
     if (!cleanMid) {
@@ -696,6 +777,47 @@ export class QQMusicAdapter implements IQQMusicAdapter {
       );
     }
 
+    const safeQuality = this.normalizeQuality(quality);
+    const filenames = this.getQualityFilenames(cleanMid, safeQuality);
+
+    try {
+      let resolved =
+        filenames.length > 0
+          ? await this.requestVkey(cleanMid, session, filenames)
+          : null;
+
+      if (!resolved) {
+        resolved = await this.requestVkey(cleanMid, session);
+      }
+
+      if (!resolved || !resolved.purl) {
+        throw new QQMusicError(
+          'ERR_SONG_UNAVAILABLE',
+          '该歌曲暂无版权、需要 VIP 权限或播放链接解析失败',
+          404,
+        );
+      }
+
+      const base = resolved.sip.endsWith('/')
+        ? resolved.sip
+        : `${resolved.sip}/`;
+      return {
+        type: 'url',
+        url: `${base}${resolved.purl}`,
+        contentType: this.inferContentType(resolved.purl),
+        headers: { Referer: 'https://y.qq.com/' },
+      };
+    } catch (err) {
+      if (err instanceof QQMusicError) throw err;
+      throw new QQMusicError(
+        'ERR_SONG_UNAVAILABLE',
+        '歌曲播放链接解析失败',
+        404,
+      );
+    }
+  }
+
+  async getRecommendTracks(session?: QQSessionData): Promise<Track[]> {
     try {
       const resp = await this.http.post(
         'https://u.y.qq.com/cgi-bin/musicu.fcg',
@@ -707,15 +829,11 @@ export class QQMusicAdapter implements IQQMusicAdapter {
             cv: 0,
           },
           req: {
-            module: 'music.vkey.GetVkey',
-            method: 'UrlGetVkey',
+            module: 'music.recommend.TrackRecommend',
+            method: 'GetTrackRecommend',
             param: {
-              guid: 'music-shareroom',
-              songmid: [cleanMid],
-              songtype: [0],
-              uin: session?.uin ?? '0',
-              loginflag: session ? 1 : 0,
-              platform: '20',
+              page: 1,
+              num: 20,
             },
           },
         },
@@ -728,31 +846,45 @@ export class QQMusicAdapter implements IQQMusicAdapter {
         },
       );
 
-      const info = resp.data?.req?.data?.midurlinfo?.[0];
-      const purl = String(info?.purl ?? '').trim();
-      if (!purl) {
-        throw new QQMusicError(
-          'ERR_SONG_UNAVAILABLE',
-          '该歌曲暂无版权、需要 VIP 权限或播放链接解析失败',
-          404,
-        );
-      }
+      const dataObj = resp.data?.req?.data;
+      const rawList: unknown[] = Array.isArray(dataObj?.tracks)
+        ? dataObj.tracks
+        : Array.isArray(dataObj?.list)
+          ? dataObj.list
+          : Array.isArray(dataObj?.songlist)
+            ? dataObj.songlist
+            : [];
 
-      const sip: string =
-        resp.data?.req?.data?.sip?.[0] || 'https://ws.stream.qqmusic.qq.com/';
-      const base = sip.endsWith('/') ? sip : `${sip}/`;
-      return {
-        type: 'url',
-        url: `${base}${purl}`,
-        headers: { Referer: 'https://y.qq.com/' },
-      };
-    } catch (err) {
-      if (err instanceof QQMusicError) throw err;
-      throw new QQMusicError(
-        'ERR_SONG_UNAVAILABLE',
-        '歌曲播放链接解析失败',
-        404,
-      );
+      const tracks = rawList
+        .filter(
+          (item): item is Record<string, unknown> =>
+            typeof item === 'object' && item !== null,
+        )
+        .map(mapSongToTrack)
+        .filter((t): t is Track => t !== null);
+
+      if (tracks.length > 0) {
+        return tracks;
+      }
+    } catch {
+      // 主推荐接口异常时走公开歌单兜底
     }
+
+    for (const fallbackDisstid of ['3778678', '2646688496']) {
+      try {
+        const tracks = await this.getPlaylistTracks(fallbackDisstid, session);
+        if (tracks.length > 0) {
+          return tracks;
+        }
+      } catch {
+        // 继续尝试下一个公开兜底歌单
+      }
+    }
+
+    throw new QQMusicError(
+      'ERR_UPSTREAM_FAILED',
+      '获取 QQ 音乐推荐歌曲失败',
+      502,
+    );
   }
 }

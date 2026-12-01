@@ -2,6 +2,12 @@
 
 > 按时间倒序记录。每次有效开发、排障或 `collect` 归档收尾时追加一条，确保任何新打开的 Agent 都能快速回溯脉络。
 
+## 2026-12-01 14:00 | Agent: Sub-Agent (T12) | 归档 服务端会话持久化、音质切换与 QQ 推荐歌单接口
+- **改动摘要**：交付文件 `src/server/qqmusic/types.ts, src/server/qqmusic/sessionStore.ts, src/server/qqmusic/adapter.ts, src/server/qqmusic/mockAdapter.ts, src/server/qqmusic/router.ts, src/server/netease/types.ts, src/server/netease/sessionStore.ts, src/server/netease/adapter.ts, src/server/netease/mockAdapter.ts, src/server/netease/router.ts, tests/qqmusic.test.ts, tests/netease.test.ts`；对外接口：SessionStore(persistPath?) / NeteaseSessionStore(persistPath?); GET /api/qq/stream/:mid?quality=standard|hq|sq & GET /api/netease/stream/:id?quality=standard|hq|sq; GET /api/qq/recommend
+- **交接与坑点备注**：SessionStore 在 NODE_ENV !== 'test' 时默认落盘到 .data/qq_sessions.json 与 .data/netease_sessions.json，测试环境未显式传 persistPath 时不落盘；QQ 音乐和网易云的音质解析均支持非法值回落 standard 及高音质无链接自动降级；GET /api/qq/recommend 支持主推荐接口失败后自动回落公开热门歌单。
+- **验证结果**：门禁 3 白名单与门禁 4 erify_cmd 实测通过，已 Squash 合并至 `main`。
+- **遗留 / 下一步**：主会话执行 orchestrate.ps1 collect T12 合并并归档
+
 ## 2026-12-01 14:00 | Agent: Sub-Agent (T13) | 归档 前端已播历史、音质音效、聊天弹幕、循环与持久化交互
 - **改动摘要**：交付文件 `src/client/hooks/useRoomSync.ts, src/client/hooks/useAudioEffects.ts, src/client/components/PlayerBar.tsx, src/client/components/QueuePanel.tsx, src/client/components/ChatPanel.tsx, src/client/App.tsx, tests/clientSync.test.ts`；对外接口：useRoomSync (history, playMode, autoRecommend, chatMessages, sendChat, setPlayMode, setAutoRecommend, requeueHistory), AUDIO_EFFECT_PRESETS & useAudioEffects, buildStreamUrl(track, sessions, quality?), QueuePanel (待播队列/已播历史+重新点歌), ChatPanel
 - **交接与坑点备注**：前端昵称、qq_session_token、netease_session_token、音质(shareroom_audio_quality)、音效(shareroom_audio_effect)与弹幕开关(shareroom_danmaku_enabled)均已持久化到 localStorage；Web Audio API 在无 AudioContext 环境下安全降级。

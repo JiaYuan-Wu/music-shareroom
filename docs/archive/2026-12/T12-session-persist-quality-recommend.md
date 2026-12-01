@@ -1,8 +1,8 @@
-﻿---
+---
 task_id: T12
 title: 服务端会话持久化、音质切换与 QQ 推荐歌单接口
 wave: 2
-status: READY
+status: ARCHIVED
 branch: feat/T12-session-persist-quality-recommend
 ---
 
@@ -54,14 +54,27 @@ branch: feat/T12-session-persist-quality-recommend
 <!-- HANDOVER-START -->
 ```json
 {
-  "status": "PENDING",
-  "mve_passed": false,
-  "delivered_files": [],
-  "public_interface": "",
-  "mve_evidence": "",
+  "status": "READY_FOR_MERGE",
+  "mve_passed": true,
+  "delivered_files": [
+    "src/server/qqmusic/types.ts",
+    "src/server/qqmusic/sessionStore.ts",
+    "src/server/qqmusic/adapter.ts",
+    "src/server/qqmusic/mockAdapter.ts",
+    "src/server/qqmusic/router.ts",
+    "src/server/netease/types.ts",
+    "src/server/netease/sessionStore.ts",
+    "src/server/netease/adapter.ts",
+    "src/server/netease/mockAdapter.ts",
+    "src/server/netease/router.ts",
+    "tests/qqmusic.test.ts",
+    "tests/netease.test.ts"
+  ],
+  "public_interface": "SessionStore(persistPath?) / NeteaseSessionStore(persistPath?); GET /api/qq/stream/:mid?quality=standard|hq|sq & GET /api/netease/stream/:id?quality=standard|hq|sq; GET /api/qq/recommend",
+  "mve_evidence": "npx.cmd vitest run tests/qqmusic.test.ts tests/netease.test.ts: 2 files, 37 passed (0 failed); npx.cmd tsc --noEmit exited with 0",
   "blockers": "",
-  "next_action": "",
-  "context_notes": ""
+  "next_action": "主会话执行 orchestrate.ps1 collect T12 合并并归档",
+  "context_notes": "SessionStore 在 NODE_ENV !== 'test' 时默认落盘到 .data/qq_sessions.json 与 .data/netease_sessions.json，测试环境未显式传 persistPath 时不落盘；QQ 音乐和网易云的音质解析均支持非法值回落 standard 及高音质无链接自动降级；GET /api/qq/recommend 支持主推荐接口失败后自动回落公开热门歌单。"
 }
 ```
 <!-- HANDOVER-END -->

@@ -1,8 +1,8 @@
----
+﻿---
 task_id: T14
 title: 三期集成挂载、空闲推荐续播联调与全量端到端测试
 wave: 3
-status: WAITING
+status: READY
 branch: feat/T14-phase3-integration-e2e
 ---
 
@@ -56,3 +56,4 @@ branch: feat/T14-phase3-integration-e2e
 }
 ```
 <!-- HANDOVER-END -->
+

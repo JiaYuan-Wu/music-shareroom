@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import QRCode from 'qrcode';
-import type { PlaylistSummary, Track } from '../../shared/types.js';
+import type { AudioQuality, PlaylistSummary, Track } from '../../shared/types.js';
 import { parseQQCookieString } from './adapter.js';
 import {
   QQMusicError,
@@ -303,6 +303,7 @@ export class MockQQMusicAdapter implements IQQMusicAdapter {
   async resolvePlayUrl(
     mid: string,
     _session?: QQSessionData,
+    _quality?: AudioQuality,
   ): Promise<StreamResolveResult> {
     if (!mid.trim()) {
       throw new QQMusicError(
@@ -323,5 +324,9 @@ export class MockQQMusicAdapter implements IQQMusicAdapter {
       buffer: DEFAULT_MOCK_WAV,
       contentType: 'audio/wav',
     };
+  }
+
+  async getRecommendTracks(_session?: QQSessionData): Promise<Track[]> {
+    return MOCK_TRACKS.filter((t) => t.mid !== 'mock_unavailable');
   }
 }

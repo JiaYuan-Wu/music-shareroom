@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import type { NeteaseAuthStatus } from '../../shared/types.js';
 import type { NeteaseSessionData } from './types.js';
 
@@ -24,6 +26,74 @@ function maskUid(uid: string): string {
 export class NeteaseSessionStore {
   private readonly sessions = new Map<string, NeteaseSessionData>();
   private latestActiveToken: string | null = null;
+  private readonly persistPath: string | null;
+
+  constructor(persistPath?: string) {
+    if (persistPath !== undefined) {
+      this.persistPath = persistPath.trim() ? persistPath : null;
+    } else if (process.env.NODE_ENV !== 'test') {
+      this.persistPath = resolve(process.cwd(), '.data/netease_sessions.json');
+    } else {
+      this.persistPath = null;
+    }
+    this.loadFromDisk();
+  }
+
+  private loadFromDisk(): void {
+    if (!this.persistPath || !existsSync(this.persistPath)) {
+      return;
+    }
+    try {
+      const raw = readFileSync(this.persistPath, 'utf8');
+      const parsed = JSON.parse(raw) as
+        | NeteaseSessionData[]
+        | { sessions?: unknown[]; latestActiveToken?: string | null };
+      const list = Array.isArray(parsed)
+        ? parsed
+        : Array.isArray(parsed?.sessions)
+          ? parsed.sessions
+          : [];
+      for (const item of list) {
+        if (
+          item &&
+          typeof item === 'object' &&
+          typeof (item as NeteaseSessionData).sessionToken === 'string' &&
+          typeof (item as NeteaseSessionData).cookieString === 'string' &&
+          typeof (item as NeteaseSessionData).uid === 'string'
+        ) {
+          const s = item as NeteaseSessionData;
+          this.sessions.set(s.sessionToken, s);
+        }
+      }
+      if (
+        !Array.isArray(parsed) &&
+        typeof parsed?.latestActiveToken === 'string' &&
+        this.sessions.has(parsed.latestActiveToken)
+      ) {
+        this.latestActiveToken = parsed.latestActiveToken;
+      } else {
+        this.getLatestActiveSession();
+      }
+    } catch {
+      // 文件损坏或不可读时安全忽略
+    }
+  }
+
+  private persistToDisk(): void {
+    if (!this.persistPath) {
+      return;
+    }
+    try {
+      mkdirSync(dirname(this.persistPath), { recursive: true });
+      const payload = {
+        latestActiveToken: this.latestActiveToken,
+        sessions: Array.from(this.sessions.values()),
+      };
+      writeFileSync(this.persistPath, JSON.stringify(payload, null, 2), 'utf8');
+    } catch {
+      // 忽略落盘异常，避免阻断主流程
+    }
+  }
 
   createSession(input: CreateNeteaseSessionInput): NeteaseSessionData {
     const sessionToken = randomUUID();
@@ -37,6 +107,7 @@ export class NeteaseSessionStore {
     };
     this.sessions.set(sessionToken, session);
     this.latestActiveToken = sessionToken;
+    this.persistToDisk();
     return session;
   }
 
@@ -70,12 +141,16 @@ export class NeteaseSessionStore {
       this.latestActiveToken = null;
       this.getLatestActiveSession();
     }
+    if (deleted) {
+      this.persistToDisk();
+    }
     return deleted;
   }
 
   clear(): void {
     this.sessions.clear();
     this.latestActiveToken = null;
+    this.persistToDisk();
   }
 
   toAuthStatus(

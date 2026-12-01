@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import QRCode from 'qrcode';
-import type { PlaylistSummary, Track } from '../../shared/types.js';
+import type { AudioQuality, PlaylistSummary, Track } from '../../shared/types.js';
 import { parseNeteaseCookieString } from './adapter.js';
 import {
   NeteaseMusicError,
@@ -189,6 +189,7 @@ export class MockNeteaseMusicAdapter implements INeteaseMusicAdapter {
   async resolvePlayUrl(
     id: string | number,
     _session?: NeteaseSessionData,
+    _quality?: AudioQuality,
   ): Promise<NeteaseStreamResolveResult> {
     const key = String(id).trim();
     if (key === '999999' || key === 'mock_ne_unavailable') {

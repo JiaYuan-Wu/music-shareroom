@@ -1,5 +1,5 @@
 import * as neteaseApiModule from '@neteasecloudmusicapienhanced/api';
-import type { PlaylistSummary, Track } from '../../shared/types.js';
+import type { AudioQuality, PlaylistSummary, Track } from '../../shared/types.js';
 import {
   NeteaseMusicError,
   type INeteaseMusicAdapter,
@@ -412,22 +412,43 @@ export class NeteaseMusicAdapter implements INeteaseMusicAdapter {
     }
   }
 
+  private mapQualityToLevel(
+    quality?: AudioQuality | string,
+  ): 'standard' | 'exhigh' | 'lossless' {
+    if (quality === 'sq') return 'lossless';
+    if (quality === 'hq') return 'exhigh';
+    return 'standard';
+  }
+
   async resolvePlayUrl(
     id: string | number,
     session?: NeteaseSessionData,
+    quality?: AudioQuality,
   ): Promise<NeteaseStreamResolveResult> {
     try {
-      const res = await this.api.song_url_v1({
+      const targetLevel = this.mapQualityToLevel(quality);
+      let res = await this.api.song_url_v1({
         id,
-        level: 'standard',
+        level: targetLevel,
         cookie: session?.cookieString,
       });
-      const code = Number(res.body?.code);
-      assertAuthCode(code);
+      assertAuthCode(Number(res.body?.code));
 
-      const list = Array.isArray(res.body?.data) ? res.body.data : [];
-      const first = list[0];
-      const url = typeof first?.url === 'string' ? first.url.trim() : '';
+      let list = Array.isArray(res.body?.data) ? res.body.data : [];
+      let first = list[0];
+      let url = typeof first?.url === 'string' ? first.url.trim() : '';
+
+      if (!url && targetLevel !== 'standard') {
+        res = await this.api.song_url_v1({
+          id,
+          level: 'standard',
+          cookie: session?.cookieString,
+        });
+        assertAuthCode(Number(res.body?.code));
+        list = Array.isArray(res.body?.data) ? res.body.data : [];
+        first = list[0];
+        url = typeof first?.url === 'string' ? first.url.trim() : '';
+      }
 
       if (!url) {
         throw new NeteaseMusicError(

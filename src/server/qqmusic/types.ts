@@ -1,4 +1,5 @@
 import type {
+  AudioQuality,
   ErrorCode,
   PlaylistSummary,
   QQAuthStatus,
@@ -81,7 +82,9 @@ export interface IQQMusicAdapter {
   resolvePlayUrl(
     mid: string,
     session?: QQSessionData,
+    quality?: AudioQuality,
   ): Promise<StreamResolveResult>;
+  getRecommendTracks(session?: QQSessionData): Promise<Track[]>;
 }
 
 export interface QQAuthStatusResponse extends QQAuthStatus {

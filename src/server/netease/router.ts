@@ -5,6 +5,7 @@ import {
   type Request,
   type Response,
 } from 'express';
+import type { AudioQuality } from '../../shared/types.js';
 import { NeteaseMusicAdapter } from './adapter.js';
 import { MockNeteaseMusicAdapter } from './mockAdapter.js';
 import { NeteaseSessionStore } from './sessionStore.js';
@@ -63,6 +64,13 @@ function parseByteRange(
     return null;
   }
   return { start, end };
+}
+
+function normalizeAudioQuality(raw: unknown): AudioQuality {
+  if (raw === 'hq' || raw === 'sq' || raw === 'standard') {
+    return raw;
+  }
+  return 'standard';
 }
 
 function getSessionTokenFromRequest(req: Request): string | undefined {
@@ -241,8 +249,9 @@ export function createNeteaseRouter(
       const explicitSession = token ? sessionStore.getSession(token) : null;
       const session =
         explicitSession ?? sessionStore.getLatestActiveSession() ?? undefined;
+      const quality = normalizeAudioQuality(req.query.quality);
 
-      const resolved = await adapter.resolvePlayUrl(id, session);
+      const resolved = await adapter.resolvePlayUrl(id, session, quality);
       if (resolved.type === 'buffer') {
         const total = resolved.buffer.length;
         const rangeHeader = req.headers.range;

@@ -5,6 +5,7 @@ import {
   type Request,
   type Response,
 } from 'express';
+import type { AudioQuality } from '../../shared/types.js';
 import { QQMusicAdapter } from './adapter.js';
 import { MockQQMusicAdapter } from './mockAdapter.js';
 import { SessionStore } from './sessionStore.js';
@@ -63,6 +64,13 @@ function parseByteRange(
     return null;
   }
   return { start, end };
+}
+
+function normalizeAudioQuality(raw: unknown): AudioQuality {
+  if (raw === 'hq' || raw === 'sq' || raw === 'standard') {
+    return raw;
+  }
+  return 'standard';
 }
 
 function getSessionTokenFromRequest(req: Request): string | undefined {
@@ -302,6 +310,18 @@ export function createQQMusicRouter(
   );
 
   router.get(
+    '/recommend',
+    asyncHandler(async (req, res) => {
+      const token = getSessionTokenFromRequest(req);
+      const explicitSession = token ? sessionStore.getSession(token) : null;
+      const session =
+        explicitSession ?? sessionStore.getLatestActiveSession() ?? undefined;
+      const tracks = await adapter.getRecommendTracks(session);
+      res.json({ ok: true, data: { tracks } });
+    }),
+  );
+
+  router.get(
     '/stream/:mid',
     asyncHandler(async (req, res) => {
       const mid =
@@ -317,8 +337,9 @@ export function createQQMusicRouter(
       const explicitSession = token ? sessionStore.getSession(token) : null;
       const session =
         explicitSession ?? sessionStore.getLatestActiveSession() ?? undefined;
+      const quality = normalizeAudioQuality(req.query.quality);
 
-      const resolved = await adapter.resolvePlayUrl(mid, session);
+      const resolved = await adapter.resolvePlayUrl(mid, session, quality);
       if (resolved.type === 'buffer') {
         const total = resolved.buffer.length;
         const rangeHeader = req.headers.range;

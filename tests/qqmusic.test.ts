@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { AxiosInstance } from 'axios';
 import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -683,6 +686,195 @@ describe('POST /api/qq/playlists/:playlistId/tracks & QQMusicAdapter.addTrackToP
     await expect(
       adapter.addTrackToPlaylist('diss_999', { mid: '0039MnYb0qxYhV' }, session),
     ).rejects.toMatchObject({
+      name: 'QQMusicError',
+      code: 'ERR_UPSTREAM_FAILED',
+      statusCode: 502,
+    });
+  });
+});
+
+describe('QQ Music T12 (SessionPersist / Quality / Recommend)', () => {
+  it('TC-01: SessionStore 支持持久化写入与重建恢复，损坏文件安全忽略', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'qq-session-test-'));
+    const persistFile = join(dir, 'nested', 'qq_sessions.json');
+    try {
+      const store1 = new SessionStore(persistFile);
+      const created = store1.createSession({
+        cookieString: 'uin=o11223344; qqmusic_key=persist_secret_key;',
+        uin: '11223344',
+        qqmusicKey: 'persist_secret_key',
+        nickname: '持久化用户',
+        authMode: 'cookie',
+      });
+
+      const store2 = new SessionStore(persistFile);
+      const restored = store2.getSession(created.sessionToken);
+      expect(restored).not.toBeNull();
+      expect(restored?.uin).toBe('11223344');
+      expect(store2.getLatestActiveSession()?.sessionToken).toBe(
+        created.sessionToken,
+      );
+      expect(JSON.stringify(store2.toAuthStatus(restored))).not.toContain(
+        'persist_secret_key',
+      );
+
+      // 写入损坏 JSON 验证不崩溃
+      writeFileSync(persistFile, '{invalid-json', 'utf8');
+      const store3 = new SessionStore(persistFile);
+      expect(store3.getLatestActiveSession()).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('TC-01 & TC-02: /stream/:mid 支持 ?quality=sq 及非法 quality 回落到 standard', async () => {
+    const sessionStore = new SessionStore();
+    const mockAdapter = new MockQQMusicAdapter();
+    const spy = vi.spyOn(mockAdapter, 'resolvePlayUrl');
+    const { app } = createApp({
+      registerRoutes: (expressApp) => {
+        expressApp.use(
+          '/api/qq',
+          createQQMusicRouter({
+            adapter: mockAdapter,
+            sessionStore,
+            mockMode: true,
+          }),
+        );
+      },
+    });
+
+    const sqRes = await request(app)
+      .get('/api/qq/stream/mock_001')
+      .query({ quality: 'sq' });
+    expect(sqRes.status).toBe(200);
+    expect(spy).toHaveBeenNthCalledWith(1, 'mock_001', undefined, 'sq');
+
+    const badRes = await request(app)
+      .get('/api/qq/stream/mock_001')
+      .query({ quality: 'ultra_hd_999' });
+    expect(badRes.status).toBe(200);
+    expect(spy).toHaveBeenNthCalledWith(2, 'mock_001', undefined, 'standard');
+  });
+
+  it('QQMusicAdapter.resolvePlayUrl 按 sq 优先级取首个 purl 并支持回落默认 songmid', async () => {
+    const mockPost = vi
+      .fn()
+      // 第一次：sq 传 filename 数组，F000 无 purl，M800 有 purl
+      .mockResolvedValueOnce({
+        data: {
+          req: {
+            data: {
+              sip: ['https://ws.stream.qqmusic.qq.com/'],
+              midurlinfo: [
+                { purl: '' },
+                { purl: 'M800testmid.mp3?vkey=hq' },
+                { purl: 'M500testmid.mp3?vkey=std' },
+              ],
+            },
+          },
+        },
+      })
+      // 第二次：sq 传 filename 数组全无 purl -> 第三次：回落默认 songmid
+      .mockResolvedValueOnce({
+        data: {
+          req: {
+            data: {
+              midurlinfo: [{ purl: '' }, { purl: '' }, { purl: '' }],
+            },
+          },
+        },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          req: {
+            data: {
+              sip: ['https://ws.stream.qqmusic.qq.com/'],
+              midurlinfo: [{ purl: 'C400testmid.m4a?vkey=fallback' }],
+            },
+          },
+        },
+      });
+
+    const adapter = new QQMusicAdapter({
+      post: mockPost,
+    } as unknown as AxiosInstance);
+
+    const hqFallback = await adapter.resolvePlayUrl('testmid', undefined, 'sq');
+    expect(hqFallback).toMatchObject({
+      type: 'url',
+      url: 'https://ws.stream.qqmusic.qq.com/M800testmid.mp3?vkey=hq',
+      contentType: 'audio/mpeg',
+    });
+
+    const stdFallback = await adapter.resolvePlayUrl('testmid', undefined, 'sq');
+    expect(stdFallback).toMatchObject({
+      type: 'url',
+      url: 'https://ws.stream.qqmusic.qq.com/C400testmid.m4a?vkey=fallback',
+      contentType: 'audio/mp4',
+    });
+    expect(mockPost).toHaveBeenCalledTimes(3);
+  });
+
+  it('TC-01 & TC-03: GET /api/qq/recommend 返回标准 Track[]，上游失败优雅降级或返回 ERR_UPSTREAM_FAILED', async () => {
+    const sessionStore = new SessionStore();
+    const mockAdapter = new MockQQMusicAdapter();
+    const { app } = createApp({
+      registerRoutes: (expressApp) => {
+        expressApp.use(
+          '/api/qq',
+          createQQMusicRouter({
+            adapter: mockAdapter,
+            sessionStore,
+            mockMode: true,
+          }),
+        );
+      },
+    });
+
+    const res = await request(app).get('/api/qq/recommend');
+    expect(res.status).toBe(200);
+    expect(res.body.ok).toBe(true);
+    expect(res.body.data.tracks.length).toBeGreaterThan(0);
+    expect(res.body.data.tracks[0]).toMatchObject({
+      mid: expect.any(String),
+      title: expect.any(String),
+      artist: expect.any(String),
+    });
+
+    // 上游推荐主接口失败时，走公开歌单兜底
+    const mockPost = vi.fn().mockRejectedValue(new Error('recommend down'));
+    const mockGet = vi.fn().mockResolvedValueOnce({
+      data: {
+        cdlist: [
+          {
+            songlist: [
+              {
+                mid: '001122',
+                name: '兜底热歌',
+                singer: [{ name: '测试歌手' }],
+                interval: 210,
+              },
+            ],
+          },
+        ],
+      },
+    });
+    const realAdapter = new QQMusicAdapter({
+      post: mockPost,
+      get: mockGet,
+    } as unknown as AxiosInstance);
+
+    const fallbackTracks = await realAdapter.getRecommendTracks();
+    expect(fallbackTracks).toHaveLength(1);
+    expect(fallbackTracks[0].title).toBe('兜底热歌');
+
+    // 所有上游均失败时抛出 ERR_UPSTREAM_FAILED（不崩溃）
+    const brokenAdapter = new QQMusicAdapter({
+      post: vi.fn().mockRejectedValue(new Error('down')),
+      get: vi.fn().mockRejectedValue(new Error('down')),
+    } as unknown as AxiosInstance);
+    await expect(brokenAdapter.getRecommendTracks()).rejects.toMatchObject({
       name: 'QQMusicError',
       code: 'ERR_UPSTREAM_FAILED',
       statusCode: 502,
