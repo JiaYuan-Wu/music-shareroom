@@ -115,6 +115,7 @@ export type ErrorCode =
 | `GET /api/qq/auth/status` | Header `X-QQ-Session` | 返回当前会话 `QQAuthStatus`（绝不返回原始 Cookie） |
 | `GET /api/qq/playlists` | Header `X-QQ-Session` | 返回当前用户收藏/自建歌单 `{ playlists: PlaylistSummary[] }` |
 | `GET /api/qq/playlists/:playlistId/tracks` | `playlistId` + 可选 `X-QQ-Session` | 返回歌单内歌曲 `{ tracks: Track[] }` |
+| `POST /api/qq/playlists/:playlistId/tracks` | `playlistId` + `{ mid, dirId? }` + `X-QQ-Session` | 将指定歌曲加入当前登录用户的目标歌单，返回 `{ added: true, playlistId, mid }` |
 | `GET /api/qq/stream/:mid` | `mid` + 可选 `X-QQ-Session` 或 `?session=` | 解析音频播放直链或代理音频流（带 Range 支持，解决跨域与 Referer 限制；若未传会话则自动回落使用服务端最近一次有效的已登录 VIP 会话，确保同房成员共享出声） |
 
 ### 2. WebSocket 同步协议（路径 `/ws?roomId=main&nickname=...`）
@@ -154,3 +155,4 @@ export type ErrorCode =
 
 - `2026-12-01`：初版契约冻结（`T01`~`T04` 严格遵循本契约执行）。
 - `2026-12-01`：细化 `/api/qq/stream/:mid` 支持 `?session=` 查询参数及服务端最近有效已登录 VIP 会话回落，确保同房无 VIP 成员也能同步收听。
+- `2026-12-01`：新增 `POST /api/qq/playlists/:playlistId/tracks`（已登录用户将听到喜欢的歌曲加入自己的 QQ 歌单）。
