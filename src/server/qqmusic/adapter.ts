@@ -1,0 +1,565 @@
+import { randomUUID } from 'node:crypto';
+import axios, { type AxiosInstance } from 'axios';
+import QRCode from 'qrcode';
+import type { PlaylistSummary, Track } from '../../shared/types.js';
+import {
+  QQMusicError,
+  type IQQMusicAdapter,
+  type QQCookieData,
+  type QQSessionData,
+  type QRLoginInitResult,
+  type QRLoginStatusResult,
+  type StreamResolveResult,
+} from './types.js';
+
+const QQ_HEADERS = {
+  Referer: 'https://y.qq.com/',
+  Origin: 'https://y.qq.com',
+  'User-Agent':
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+};
+
+interface PendingQrSession {
+  qrsig: string;
+  ptqrtoken: number;
+  createdAt: number;
+}
+
+function normalizeUin(raw: string | undefined): string {
+  if (!raw) return '';
+  const stripped = raw.trim().replace(/^o0*/i, '');
+  return /^\d+$/.test(stripped) ? stripped : '';
+}
+
+function calcPtqrToken(qrsig: string): number {
+  let e = 0;
+  for (let i = 0; i < qrsig.length; i += 1) {
+    e += (e << 5) + qrsig.charCodeAt(i);
+  }
+  return 2147483647 & e;
+}
+
+function extractCookieMap(cookieStr: string): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const part of cookieStr.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    const value = part.slice(idx + 1).trim();
+    if (key && value) {
+      map.set(key, value);
+    }
+  }
+  return map;
+}
+
+function mergeSetCookies(
+  existing: Map<string, string>,
+  setCookieHeaders: string[] | undefined,
+): void {
+  if (!setCookieHeaders) return;
+  for (const header of setCookieHeaders) {
+    const firstPart = header.split(';')[0];
+    if (!firstPart) continue;
+    const idx = firstPart.indexOf('=');
+    if (idx <= 0) continue;
+    const key = firstPart.slice(0, idx).trim();
+    const val = firstPart.slice(idx + 1).trim();
+    if (key && val) {
+      existing.set(key, val);
+    }
+  }
+}
+
+export function parseQQCookieString(cookieStr: string): QQCookieData {
+  if (typeof cookieStr !== 'string' || !cookieStr.trim()) {
+    throw new QQMusicError(
+      'ERR_INVALID_PAYLOAD',
+      'Cookie 不能为空',
+      400,
+    );
+  }
+  const map = extractCookieMap(cookieStr);
+  const rawUin = map.get('uin') ?? map.get('p_uin') ?? map.get('wxuin');
+  const uin = normalizeUin(rawUin);
+  const qqmusicKey =
+    map.get('qqmusic_key') ?? map.get('qm_keyst') ?? '';
+
+  if (!uin || !qqmusicKey) {
+    throw new QQMusicError(
+      'ERR_INVALID_PAYLOAD',
+      'Cookie 缺少有效的 uin 或 qqmusic_key / qm_keyst',
+      400,
+    );
+  }
+
+  const normalizedCookie = Array.from(map.entries())
+    .map(([k, v]) => `${k}=${v}`)
+    .join('; ');
+
+  return {
+    cookieString: normalizedCookie,
+    uin,
+    qqmusicKey,
+  };
+}
+
+function mapSongToTrack(song: Record<string, unknown>): Track | null {
+  const mid = String(song.mid ?? song.songmid ?? '').trim();
+  const title = String(song.name ?? song.songname ?? song.title ?? '').trim();
+  if (!mid || !title) {
+    return null;
+  }
+
+  const singersRaw = Array.isArray(song.singer) ? song.singer : [];
+  const artist =
+    singersRaw
+      .map((s) =>
+        typeof s === 'object' && s !== null
+          ? String((s as Record<string, unknown>).name ?? '').trim()
+          : '',
+      )
+      .filter(Boolean)
+      .join(' / ') || '未知歌手';
+
+  const albumObj =
+    typeof song.album === 'object' && song.album !== null
+      ? (song.album as Record<string, unknown>)
+      : null;
+  const album =
+    String(albumObj?.name ?? song.albumname ?? '').trim() || undefined;
+  const albumMid = String(albumObj?.mid ?? song.albummid ?? '').trim();
+  const coverUrl = albumMid
+    ? `https://y.gtimg.cn/music/photo_new/T002R300x300M000${albumMid}.jpg`
+    : undefined;
+
+  const durationRaw = Number(song.interval ?? song.duration ?? 0);
+  const durationSec =
+    Number.isFinite(durationRaw) && durationRaw > 0 ? durationRaw : 0;
+  const idRaw = Number(song.id ?? song.songid);
+
+  return {
+    mid,
+    id: Number.isFinite(idRaw) && idRaw > 0 ? idRaw : undefined,
+    title,
+    artist,
+    album,
+    coverUrl,
+    durationSec,
+    source: 'qq',
+  };
+}
+
+export class QQMusicAdapter implements IQQMusicAdapter {
+  private readonly http: AxiosInstance;
+  private readonly qrSessions = new Map<string, PendingQrSession>();
+
+  constructor(httpClient?: AxiosInstance) {
+    this.http =
+      httpClient ??
+      axios.create({
+        timeout: 10000,
+        headers: QQ_HEADERS,
+      });
+  }
+
+  async parseCookie(cookieStr: string): Promise<QQCookieData> {
+    return parseQQCookieString(cookieStr);
+  }
+
+  async search(keyword: string, limit = 20): Promise<Track[]> {
+    const clean = keyword.trim();
+    if (!clean) {
+      throw new QQMusicError(
+        'ERR_INVALID_PAYLOAD',
+        '搜索关键词不能为空',
+        400,
+      );
+    }
+    const safeLimit = Math.min(Math.max(1, Math.floor(limit)), 50);
+    try {
+      const resp = await this.http.post(
+        'https://u.y.qq.com/cgi-bin/musicu.fcg',
+        {
+          comm: { ct: 24, cv: 0 },
+          req: {
+            module: 'music.search.SearchCgiService',
+            method: 'DoSearchForQQMusicMobile',
+            param: {
+              search_type: 0,
+              query: clean,
+              page_num: 1,
+              num_per_page: safeLimit,
+            },
+          },
+        },
+        { headers: { ...QQ_HEADERS, 'Content-Type': 'application/json' } },
+      );
+
+      const list: unknown[] =
+        resp.data?.req?.data?.body?.item_song ??
+        resp.data?.req?.data?.body?.song?.list ??
+        [];
+
+      return list
+        .filter((item): item is Record<string, unknown> =>
+          typeof item === 'object' && item !== null,
+        )
+        .map(mapSongToTrack)
+        .filter((t): t is Track => t !== null)
+        .slice(0, safeLimit);
+    } catch (err) {
+      if (err instanceof QQMusicError) throw err;
+      throw new QQMusicError(
+        'ERR_UPSTREAM_FAILED',
+        'QQ 音乐搜索接口请求失败',
+        502,
+      );
+    }
+  }
+
+  async initQrLogin(): Promise<QRLoginInitResult> {
+    try {
+      const resp = await this.http.get<ArrayBuffer>(
+        'https://ssl.ptlogin2.qq.com/ptqrshow',
+        {
+          params: {
+            appid: '716027609',
+            e: 2,
+            l: 'M',
+            s: 3,
+            d: 72,
+            v: 4,
+            t: Math.random(),
+            daid: '383',
+            pt_3rd_aid: '100497308',
+          },
+          responseType: 'arraybuffer',
+        },
+      );
+
+      const setCookies = resp.headers['set-cookie'] as string[] | undefined;
+      const cookieMap = new Map<string, string>();
+      mergeSetCookies(cookieMap, setCookies);
+      const qrsig = cookieMap.get('qrsig') ?? '';
+      if (!qrsig) {
+        throw new QQMusicError(
+          'ERR_UPSTREAM_FAILED',
+          '未能获取 QQ 登录二维码签名',
+          502,
+        );
+      }
+
+      const qrKey = randomUUID();
+      this.qrSessions.set(qrKey, {
+        qrsig,
+        ptqrtoken: calcPtqrToken(qrsig),
+        createdAt: Date.now(),
+      });
+
+      const base64 = Buffer.from(resp.data).toString('base64');
+      const qrImageDataUrl = base64
+        ? `data:image/png;base64,${base64}`
+        : await QRCode.toDataURL(`https://y.qq.com/?qrKey=${qrKey}`);
+
+      return {
+        qrKey,
+        qrImageDataUrl,
+        expiresInSec: 120,
+      };
+    } catch (err) {
+      if (err instanceof QQMusicError) throw err;
+      throw new QQMusicError(
+        'ERR_UPSTREAM_FAILED',
+        '获取 QQ 登录二维码失败',
+        502,
+      );
+    }
+  }
+
+  async checkQrLogin(qrKey: string): Promise<QRLoginStatusResult> {
+    const pending = this.qrSessions.get(qrKey);
+    if (!pending) {
+      return { status: 'EXPIRED', message: '二维码已失效或不存在' };
+    }
+
+    try {
+      const resp = await this.http.get<string>(
+        'https://ssl.ptlogin2.qq.com/ptqrlogin',
+        {
+          params: {
+            u1: 'https://graph.qq.com/oauth2.0/login_jump',
+            ptqrtoken: pending.ptqrtoken,
+            ptredirect: 0,
+            h: 1,
+            t: 1,
+            g: 1,
+            from_ui: 1,
+            ptlang: 2052,
+            action: `0-0-${Date.now()}`,
+            js_ver: 20102616,
+            js_type: 1,
+            pt_uistyle: 40,
+            aid: '716027609',
+            daid: '383',
+            pt_3rd_aid: '100497308',
+          },
+          headers: {
+            ...QQ_HEADERS,
+            Cookie: `qrsig=${pending.qrsig}`,
+            Referer: 'https://xui.ptlogin2.qq.com/',
+          },
+          responseType: 'text',
+        },
+      );
+
+      const body = String(resp.data ?? '');
+      const match = body.match(/ptuiCB\(([^)]+)\)/);
+      if (!match) {
+        return { status: 'PENDING' };
+      }
+
+      const args = match[1]
+        .split(',')
+        .map((item) => item.trim().replace(/^['"]|['"]$/g, ''));
+      const code = args[0];
+      const jumpUrl = args[2] ?? '';
+      const nickname = args[5] || undefined;
+
+      if (code === '66') {
+        return { status: 'PENDING' };
+      }
+      if (code === '67') {
+        return { status: 'SCANNED' };
+      }
+      if (code === '65') {
+        this.qrSessions.delete(qrKey);
+        return { status: 'EXPIRED' };
+      }
+      if (code === '68') {
+        this.qrSessions.delete(qrKey);
+        return { status: 'REFUSED' };
+      }
+      if (code === '0') {
+        this.qrSessions.delete(qrKey);
+        const cookieMap = new Map<string, string>();
+        mergeSetCookies(
+          cookieMap,
+          resp.headers['set-cookie'] as string[] | undefined,
+        );
+
+        if (jumpUrl) {
+          const jumpResp = await this.http.get(jumpUrl, {
+            maxRedirects: 0,
+            validateStatus: (s) => s >= 200 && s < 400,
+            headers: {
+              ...QQ_HEADERS,
+              Cookie: Array.from(cookieMap.entries())
+                .map(([k, v]) => `${k}=${v}`)
+                .join('; '),
+            },
+          });
+          mergeSetCookies(
+            cookieMap,
+            jumpResp.headers['set-cookie'] as string[] | undefined,
+          );
+        }
+
+        const cookieStr = Array.from(cookieMap.entries())
+          .map(([k, v]) => `${k}=${v}`)
+          .join('; ');
+        const parsed = parseQQCookieString(cookieStr);
+        return {
+          status: 'CONFIRMED',
+          cookieData: { ...parsed, nickname },
+        };
+      }
+
+      return { status: 'PENDING' };
+    } catch (err) {
+      if (err instanceof QQMusicError) throw err;
+      throw new QQMusicError(
+        'ERR_UPSTREAM_FAILED',
+        '查询 QQ 扫码状态失败',
+        502,
+      );
+    }
+  }
+
+  async getUserPlaylists(session: QQSessionData): Promise<PlaylistSummary[]> {
+    try {
+      const resp = await this.http.get(
+        'https://c.y.qq.com/rsc/fcgi-bin/fcg_user_created_diss',
+        {
+          params: {
+            hostuin: session.uin,
+            sin: 0,
+            size: 30,
+            format: 'json',
+            inCharset: 'utf8',
+            outCharset: 'utf-8',
+          },
+          headers: {
+            ...QQ_HEADERS,
+            Cookie: session.cookieString,
+          },
+        },
+      );
+
+      if (resp.data?.code === 1000 || resp.data?.code === -1000) {
+        throw new QQMusicError(
+          'ERR_QQ_AUTH_EXPIRED',
+          'QQ 音乐登录态已失效，请重新登录',
+          401,
+        );
+      }
+
+      const rawList: unknown[] = resp.data?.data?.disslist ?? [];
+      return rawList
+        .filter(
+          (item): item is Record<string, unknown> =>
+            typeof item === 'object' && item !== null,
+        )
+        .filter((item) => String(item.tid ?? item.dissid ?? '0') !== '0')
+        .map((item) => ({
+          id: String(item.tid ?? item.dissid),
+          title: String(item.diss_name ?? item.title ?? '未命名歌单'),
+          coverUrl: item.diss_cover ? String(item.diss_cover) : undefined,
+          songCount: Number(item.song_cnt ?? item.songnum ?? 0) || 0,
+        }));
+    } catch (err) {
+      if (err instanceof QQMusicError) throw err;
+      throw new QQMusicError(
+        'ERR_UPSTREAM_FAILED',
+        '拉取 QQ 音乐歌单失败',
+        502,
+      );
+    }
+  }
+
+  async getPlaylistTracks(
+    playlistId: string,
+    session?: QQSessionData,
+  ): Promise<Track[]> {
+    const cleanId = playlistId.trim();
+    if (!cleanId) {
+      throw new QQMusicError(
+        'ERR_INVALID_PAYLOAD',
+        '歌单 ID 不能为空',
+        400,
+      );
+    }
+    try {
+      const resp = await this.http.get(
+        'https://c.y.qq.com/qzone/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg',
+        {
+          params: {
+            type: 1,
+            json: 1,
+            utf8: 1,
+            onlysong: 0,
+            new_format: 1,
+            disstid: cleanId,
+            format: 'json',
+            inCharset: 'utf8',
+            outCharset: 'utf-8',
+          },
+          headers: {
+            ...QQ_HEADERS,
+            ...(session ? { Cookie: session.cookieString } : {}),
+          },
+        },
+      );
+
+      const songList: unknown[] =
+        resp.data?.cdlist?.[0]?.songlist ?? [];
+      return songList
+        .filter(
+          (item): item is Record<string, unknown> =>
+            typeof item === 'object' && item !== null,
+        )
+        .map(mapSongToTrack)
+        .filter((t): t is Track => t !== null);
+    } catch (err) {
+      if (err instanceof QQMusicError) throw err;
+      throw new QQMusicError(
+        'ERR_UPSTREAM_FAILED',
+        '拉取歌单曲目失败',
+        502,
+      );
+    }
+  }
+
+  async resolvePlayUrl(
+    mid: string,
+    session?: QQSessionData,
+  ): Promise<StreamResolveResult> {
+    const cleanMid = mid.trim();
+    if (!cleanMid) {
+      throw new QQMusicError(
+        'ERR_INVALID_PAYLOAD',
+        '歌曲 mid 不能为空',
+        400,
+      );
+    }
+
+    try {
+      const resp = await this.http.post(
+        'https://u.y.qq.com/cgi-bin/musicu.fcg',
+        {
+          comm: {
+            uin: session?.uin ?? '0',
+            format: 'json',
+            ct: 24,
+            cv: 0,
+          },
+          req: {
+            module: 'music.vkey.GetVkey',
+            method: 'UrlGetVkey',
+            param: {
+              guid: 'music-shareroom',
+              songmid: [cleanMid],
+              songtype: [0],
+              uin: session?.uin ?? '0',
+              loginflag: session ? 1 : 0,
+              platform: '20',
+            },
+          },
+        },
+        {
+          headers: {
+            ...QQ_HEADERS,
+            'Content-Type': 'application/json',
+            ...(session ? { Cookie: session.cookieString } : {}),
+          },
+        },
+      );
+
+      const info = resp.data?.req?.data?.midurlinfo?.[0];
+      const purl = String(info?.purl ?? '').trim();
+      if (!purl) {
+        throw new QQMusicError(
+          'ERR_SONG_UNAVAILABLE',
+          '该歌曲暂无版权、需要 VIP 权限或播放链接解析失败',
+          404,
+        );
+      }
+
+      const sip: string =
+        resp.data?.req?.data?.sip?.[0] || 'https://ws.stream.qqmusic.qq.com/';
+      const base = sip.endsWith('/') ? sip : `${sip}/`;
+      return {
+        type: 'url',
+        url: `${base}${purl}`,
+        headers: { Referer: 'https://y.qq.com/' },
+      };
+    } catch (err) {
+      if (err instanceof QQMusicError) throw err;
+      throw new QQMusicError(
+        'ERR_SONG_UNAVAILABLE',
+        '歌曲播放链接解析失败',
+        404,
+      );
+    }
+  }
+}

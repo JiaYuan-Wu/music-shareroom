@@ -1,0 +1,252 @@
+import request from 'supertest';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createApp } from '../src/server/app.js';
+import { MockQQMusicAdapter } from '../src/server/qqmusic/mockAdapter.js';
+import { createQQMusicRouter } from '../src/server/qqmusic/router.js';
+import { SessionStore } from '../src/server/qqmusic/sessionStore.js';
+import type { QQSessionData } from '../src/server/qqmusic/types.js';
+
+describe('QQ Music Adapter & Router (T02)', () => {
+  let sessionStore: SessionStore;
+  let mockAdapter: MockQQMusicAdapter;
+  let app: ReturnType<typeof createApp>['app'];
+
+  beforeEach(() => {
+    sessionStore = new SessionStore();
+    mockAdapter = new MockQQMusicAdapter();
+    ({ app } = createApp({
+      registerRoutes: (expressApp) => {
+        expressApp.use(
+          '/api/qq',
+          createQQMusicRouter({
+            adapter: mockAdapter,
+            sessionStore,
+            mockMode: true,
+          }),
+        );
+      },
+    }));
+  });
+
+  describe('TC-01: 正常主路径（搜索 / 扫码与 Cookie 登录脱敏 / 歌单与曲目）', () => {
+    it('搜索歌曲返回标准 Track[] 结构', async () => {
+      const res = await request(app).get('/api/qq/search').query({ q: '周杰伦', limit: 2 });
+
+      expect(res.status).toBe(200);
+      expect(res.body.ok).toBe(true);
+      expect(Array.isArray(res.body.data.tracks)).toBe(true);
+      expect(res.body.data.tracks).toHaveLength(2);
+      expect(res.body.data.tracks[0]).toMatchObject({
+        mid: expect.any(String),
+        title: expect.any(String),
+        artist: '周杰伦',
+        durationSec: expect.any(Number),
+        source: 'mock',
+      });
+    });
+
+    it('扫码登录完整状态流转 PENDING -> SCANNED -> CONFIRMED 并生成脱敏会话', async () => {
+      const initRes = await request(app).post('/api/qq/auth/qrcode');
+      expect(initRes.status).toBe(200);
+      expect(initRes.body.ok).toBe(true);
+      const { qrKey, qrImageDataUrl, expiresInSec } = initRes.body.data;
+      expect(qrKey).toMatch(/^mock_qr_/);
+      expect(qrImageDataUrl).toMatch(/^data:image\/png;base64,/);
+      expect(expiresInSec).toBeGreaterThan(0);
+
+      const poll1 = await request(app)
+        .get('/api/qq/auth/qrcode/status')
+        .query({ qrKey });
+      expect(poll1.status).toBe(200);
+      expect(poll1.body.data.status).toBe('PENDING');
+
+      const poll2 = await request(app)
+        .get('/api/qq/auth/qrcode/status')
+        .query({ qrKey });
+      expect(poll2.status).toBe(200);
+      expect(poll2.body.data.status).toBe('SCANNED');
+
+      const poll3 = await request(app)
+        .get('/api/qq/auth/qrcode/status')
+        .query({ qrKey });
+      expect(poll3.status).toBe(200);
+      expect(poll3.body.data.status).toBe('CONFIRMED');
+      expect(poll3.body.data.sessionToken).toBeTruthy();
+      expect(poll3.body.data.auth).toEqual({
+        authenticated: true,
+        uin: '10****86',
+        nickname: 'Mock扫码VIP',
+        authMode: 'mock',
+        expiresHint: '会话有效',
+      });
+      expect(JSON.stringify(poll3.body)).not.toContain('mock_qr_secret_key');
+    });
+
+    it('支持 EXPIRED 与 REFUSED 扫码状态映射', async () => {
+      const initRes = await request(app).post('/api/qq/auth/qrcode');
+      const { qrKey } = initRes.body.data;
+      mockAdapter.setQrState(qrKey, 'REFUSED');
+
+      const refusedRes = await request(app)
+        .get('/api/qq/auth/qrcode/status')
+        .query({ qrKey });
+      expect(refusedRes.status).toBe(200);
+      expect(refusedRes.body.data.status).toBe('REFUSED');
+
+      const expiredRes = await request(app)
+        .get('/api/qq/auth/qrcode/status')
+        .query({ qrKey: 'non_existent_qr' });
+      expect(expiredRes.status).toBe(200);
+      expect(expiredRes.body.data.status).toBe('EXPIRED');
+    });
+
+    it('Cookie 登录解析 uin 与 qqmusic_key/qm_keyst，严格脱敏且可拉取歌单与曲目', async () => {
+      const secretKey = 'super_secret_qqmusic_key_value';
+      const cookieRes = await request(app)
+        .post('/api/qq/auth/cookie')
+        .send({ cookie: `uin=o987654321; qm_keyst=${secretKey}; other=1` });
+
+      expect(cookieRes.status).toBe(200);
+      expect(cookieRes.body.ok).toBe(true);
+      const { sessionToken, auth } = cookieRes.body.data;
+      expect(sessionToken).toBeTruthy();
+      expect(auth).toMatchObject({
+        authenticated: true,
+        uin: '98****21',
+        authMode: 'cookie',
+      });
+      expect(JSON.stringify(cookieRes.body)).not.toContain(secretKey);
+      expect(JSON.stringify(cookieRes.body)).not.toContain('987654321');
+
+      const statusRes = await request(app)
+        .get('/api/qq/auth/status')
+        .set('X-QQ-Session', sessionToken);
+      expect(statusRes.status).toBe(200);
+      expect(statusRes.body.data.authenticated).toBe(true);
+      expect(statusRes.body.data.uin).toBe('98****21');
+      expect(JSON.stringify(statusRes.body)).not.toContain(secretKey);
+
+      const playlistsRes = await request(app)
+        .get('/api/qq/playlists')
+        .set('X-QQ-Session', sessionToken);
+      expect(playlistsRes.status).toBe(200);
+      expect(playlistsRes.body.ok).toBe(true);
+      expect(playlistsRes.body.data.playlists.length).toBeGreaterThan(0);
+
+      const playlistId = playlistsRes.body.data.playlists[0].id;
+      const tracksRes = await request(app)
+        .get(`/api/qq/playlists/${playlistId}/tracks`)
+        .set('X-QQ-Session', sessionToken);
+      expect(tracksRes.status).toBe(200);
+      expect(tracksRes.body.ok).toBe(true);
+      expect(tracksRes.body.data.tracks.length).toBeGreaterThan(0);
+    });
+  });
+
+  describe('TC-02: 边界与空值校验', () => {
+    it('空搜索词返回 400 ERR_INVALID_PAYLOAD', async () => {
+      const res = await request(app).get('/api/qq/search').query({ q: '   ' });
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({
+        ok: false,
+        error: {
+          code: 'ERR_INVALID_PAYLOAD',
+          message: expect.any(String),
+        },
+      });
+    });
+
+    it('未传 X-QQ-Session 访问 /playlists 返回 401 ERR_QQ_AUTH_REQUIRED', async () => {
+      const res = await request(app).get('/api/qq/playlists');
+      expect(res.status).toBe(401);
+      expect(res.body).toEqual({
+        ok: false,
+        error: {
+          code: 'ERR_QQ_AUTH_REQUIRED',
+          message: expect.any(String),
+        },
+      });
+    });
+
+    it('未登录访问 /auth/status 返回 authenticated: false', async () => {
+      const res = await request(app).get('/api/qq/auth/status');
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({
+        ok: true,
+        data: { authenticated: false },
+      });
+    });
+  });
+
+  describe('TC-03: 异常容错与音频流代理（含 ?session= 与同房回落）', () => {
+    it('Cookie 缺少 uin 或 qqmusic_key 返回 400 ERR_INVALID_PAYLOAD', async () => {
+      const missingKey = await request(app)
+        .post('/api/qq/auth/cookie')
+        .send({ cookie: 'uin=123456789; foo=bar' });
+      expect(missingKey.status).toBe(400);
+      expect(missingKey.body.ok).toBe(false);
+      expect(missingKey.body.error.code).toBe('ERR_INVALID_PAYLOAD');
+
+      const missingUin = await request(app)
+        .post('/api/qq/auth/cookie')
+        .send({ cookie: 'qqmusic_key=abc123' });
+      expect(missingUin.status).toBe(400);
+      expect(missingUin.body.ok).toBe(false);
+      expect(missingUin.body.error.code).toBe('ERR_INVALID_PAYLOAD');
+    });
+
+    it('/stream/:mid 支持 ?session=、Range 分片请求以及无会话时自动回落最近有效会话', async () => {
+      const seenSessions: Array<QQSessionData | undefined> = [];
+      const origResolve = mockAdapter.resolvePlayUrl.bind(mockAdapter);
+      mockAdapter.resolvePlayUrl = async (mid, session) => {
+        seenSessions.push(session);
+        return origResolve(mid, session);
+      };
+
+      const session = sessionStore.createSession({
+        cookieString: 'uin=o555666777; qqmusic_key=vip_secret_token;',
+        uin: '555666777',
+        qqmusicKey: 'vip_secret_token',
+        nickname: '房主VIP',
+        authMode: 'cookie',
+      });
+
+      const streamRes = await request(app)
+        .get('/api/qq/stream/mock_001')
+        .query({ session: session.sessionToken });
+      expect(streamRes.status).toBe(200);
+      expect(streamRes.headers['content-type']).toContain('audio/wav');
+      expect(streamRes.headers['accept-ranges']).toBe('bytes');
+      expect(seenSessions[0]?.sessionToken).toBe(session.sessionToken);
+
+      // 无 session 参数时应自动回落到最近活跃会话，且支持 Range 请求
+      const rangeRes = await request(app)
+        .get('/api/qq/stream/mock_001')
+        .set('Range', 'bytes=0-43');
+      expect(rangeRes.status).toBe(206);
+      expect(rangeRes.headers['content-range']).toMatch(/^bytes 0-43\/\d+$/);
+      expect(seenSessions[1]?.sessionToken).toBe(session.sessionToken);
+    });
+
+    it('不可播曲目返回 ERR_SONG_UNAVAILABLE 且不暴露敏感凭证', async () => {
+      const secret = 'never_leak_this_key_999';
+      sessionStore.createSession({
+        cookieString: `uin=o123123123; qqmusic_key=${secret};`,
+        uin: '123123123',
+        qqmusicKey: secret,
+        authMode: 'cookie',
+      });
+
+      const res = await request(app).get('/api/qq/stream/mock_unavailable');
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({
+        ok: false,
+        error: {
+          code: 'ERR_SONG_UNAVAILABLE',
+          message: expect.any(String),
+        },
+      });
+      expect(JSON.stringify(res.body)).not.toContain(secret);
+    });
+  });
+});

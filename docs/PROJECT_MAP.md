@@ -21,6 +21,7 @@
 | :--- | :--- | :--- | :--- |
 | 2026-12-01 | `T01` | `package.json, package-lock.json, tsconfig.json, vitest.config.ts, src/shared/types.ts, src/server/app.ts, src/server/index.ts, src/server/roomManager.ts, src/server/wsHub.ts, tests/roomManager.test.ts` | createApp(options?), RoomManager, normalizeRoomId, attachWsHub(server, roomManager), and frozen types in src/shared/types.ts |
 | 2026-12-01 | `T03` | `index.html, vite.config.ts, postcss.config.js, tailwind.config.js, src/client/main.tsx, src/client/App.tsx, src/client/index.css, src/client/hooks/useRoomSync.ts, src/client/components/PlayerBar.tsx, src/client/components/QueuePanel.tsx, src/client/components/SearchAndPlaylistPanel.tsx, src/client/components/QQAuthModal.tsx, tests/clientSync.test.ts` | dist/client/index.html; useRoomSync(), computeTargetPositionSec(), shouldSeekCorrection(), parseRoomIdFromPath(), PlayerBar, QueuePanel, SearchAndPlaylistPanel, QQAuthModal, App |
+| 2026-12-01 | `T02` | `src/server/qqmusic/types.ts, src/server/qqmusic/sessionStore.ts, src/server/qqmusic/adapter.ts, src/server/qqmusic/mockAdapter.ts, src/server/qqmusic/router.ts, tests/qqmusic.test.ts` | createQQMusicRouter(options?), QQMusicAdapter, MockQQMusicAdapter, SessionStore, QQMusicError, IQQMusicAdapter |
 <!-- MAP-TABLE-END -->
 
 ## 三、关键约定

@@ -1,8 +1,8 @@
----
+﻿---
 task_id: T04
 title: 前后端集成挂载、端到端联调测试与启动说明
 wave: 3
-status: WAITING
+status: READY
 branch: feat/T04-integration-e2e
 ---
 
@@ -59,3 +59,4 @@ branch: feat/T04-integration-e2e
 }
 ```
 <!-- HANDOVER-END -->
+

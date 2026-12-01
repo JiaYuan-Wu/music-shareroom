@@ -1,8 +1,8 @@
-﻿---
+---
 task_id: T02
 title: QQ音乐接口适配层（搜索/扫码Cookie登录/歌单/流代理）
 wave: 2
-status: READY
+status: ARCHIVED
 branch: feat/T02-qqmusic-adapter
 ---
 
@@ -48,14 +48,21 @@ branch: feat/T02-qqmusic-adapter
 <!-- HANDOVER-START -->
 ```json
 {
-  "status": "PENDING",
-  "mve_passed": false,
-  "delivered_files": [],
-  "public_interface": "",
-  "mve_evidence": "",
+  "status": "READY_FOR_MERGE",
+  "mve_passed": true,
+  "delivered_files": [
+    "src/server/qqmusic/types.ts",
+    "src/server/qqmusic/sessionStore.ts",
+    "src/server/qqmusic/adapter.ts",
+    "src/server/qqmusic/mockAdapter.ts",
+    "src/server/qqmusic/router.ts",
+    "tests/qqmusic.test.ts"
+  ],
+  "public_interface": "createQQMusicRouter(options?), QQMusicAdapter, MockQQMusicAdapter, SessionStore, QQMusicError, IQQMusicAdapter",
+  "mve_evidence": "npx.cmd vitest run tests/qqmusic.test.ts (10 passed) & npx.cmd tsc --noEmit (exit 0)",
   "blockers": "",
-  "next_action": "",
-  "context_notes": ""
+  "next_action": "主会话执行 collect T02 合并归档，随后解锁/推进 T04 挂载 /api/qq 路由",
+  "context_notes": "createQQMusicRouter 默认在 NODE_ENV=test 或 QQ_MOCK_MODE=1 时启用 MockQQMusicAdapter；/stream/:mid 支持 X-QQ-Session 或 ?session= 并自动回落 sessionStore.getLatestActiveSession()；Express v5 中 req.params 字段类型为 string | string[]，需做 typeof === 'string' 校验。"
 }
 ```
 <!-- HANDOVER-END -->

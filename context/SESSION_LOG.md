@@ -2,6 +2,12 @@
 
 > 按时间倒序记录。每次有效开发、排障或 `collect` 归档收尾时追加一条，确保任何新打开的 Agent 都能快速回溯脉络。
 
+## 2026-12-01 10:15 | Agent: Sub-Agent (T02) | 归档 QQ音乐接口适配层（搜索/扫码Cookie登录/歌单/流代理）
+- **改动摘要**：交付文件 `src/server/qqmusic/types.ts, src/server/qqmusic/sessionStore.ts, src/server/qqmusic/adapter.ts, src/server/qqmusic/mockAdapter.ts, src/server/qqmusic/router.ts, tests/qqmusic.test.ts`；对外接口：createQQMusicRouter(options?), QQMusicAdapter, MockQQMusicAdapter, SessionStore, QQMusicError, IQQMusicAdapter
+- **交接与坑点备注**：createQQMusicRouter 默认在 NODE_ENV=test 或 QQ_MOCK_MODE=1 时启用 MockQQMusicAdapter；/stream/:mid 支持 X-QQ-Session 或 ?session= 并自动回落 sessionStore.getLatestActiveSession()；Express v5 中 req.params 字段类型为 string | string[]，需做 typeof === 'string' 校验。
+- **验证结果**：门禁 3 白名单与门禁 4 erify_cmd 实测通过，已 Squash 合并至 `main`。
+- **遗留 / 下一步**：主会话执行 collect T02 合并归档，随后解锁/推进 T04 挂载 /api/qq 路由
+
 ## 2026-12-01 10:14 | Agent: Sub-Agent (T03) | 归档 响应式前端播放器与点歌歌单交互界面
 - **改动摘要**：交付文件 `index.html, vite.config.ts, postcss.config.js, tailwind.config.js, src/client/main.tsx, src/client/App.tsx, src/client/index.css, src/client/hooks/useRoomSync.ts, src/client/components/PlayerBar.tsx, src/client/components/QueuePanel.tsx, src/client/components/SearchAndPlaylistPanel.tsx, src/client/components/QQAuthModal.tsx, tests/clientSync.test.ts`；对外接口：dist/client/index.html; useRoomSync(), computeTargetPositionSec(), shouldSeekCorrection(), parseRoomIdFromPath(), PlayerBar, QueuePanel, SearchAndPlaylistPanel, QQAuthModal, App
 - **交接与坑点备注**：前端仅在 sessionStorage 存储脱敏 sessionToken，不落盘原始 Cookie；音频流通过 /api/qq/stream/:mid?session=... 播放并支持移动端自动播放拦截解锁浮层。
