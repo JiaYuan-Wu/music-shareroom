@@ -4,25 +4,24 @@
 
 - **最后更新**：2026-12-01
 - **当前分支**：`main`
-- **所处阶段**：阶段 4 收尾完成（`T01`~`T04` 全部门禁合并归档，`docs/04_REVIEW.md` 已生成）
+- **所处阶段**：全流程交付与热修复完成（`T01`~`T07` 全部门禁合并归档，已推送 `origin/main` 并启动服务）
 
 ## 1. 当前结论与已实现状态
-- 已完成 **QQ 音乐共享听歌房（Music Shareroom）** MVE 全栈实现：
-  - 后端：Express + `ws` 单端口服务，支持 `/` 与 `/room/:id`、房间状态机、基准时钟同步、QQ 音乐适配层（真实接口 + Mock 测试模式）、同房 VIP 会话回落与 Range 音频流代理。
-  - 前端：React + Vite + Tailwind 响应式界面（适配手机与电脑端），支持播放解锁浮层、进度校准、协同点歌与 QQ 扫码/Cookie 登录导入收藏歌单。
-- 主干回归验证全绿：`npm.cmd run build:client`、`npx.cmd vitest run`（4 文件 22 用例）、`npx.cmd tsc --noEmit` 均通过。
+- 已完成 **QQ 音乐共享听歌房（Music Shareroom）** 全栈交付（`T01`~`T04`）及线上联调修复与增量功能（`T05`~`T07`）：
+  - `T05`：切换 `QQMusicAdapter.search` 至 `client_search_cp` 修复真机搜歌返回空列表。
+  - `T06`：补齐 `checkQrLogin` OAuth2 换取 `qqmusic_key` 链路并修复提前删除 `qrKey` 误报过期。
+  - `T07`：新增 `POST /api/qq/playlists/:playlistId/tracks` 与播放栏/队列“收藏到歌单”弹窗，支持已登录用户把喜欢的歌加入自己的 QQ 歌单并在“我的 QQ 收藏歌单”中点歌。
+- 全量回归通过：`npm.cmd run build:client`、`npx.cmd vitest run`（4 文件 32 用例）、`npx.cmd tsc --noEmit` 均 0 错误。
 
 ## 2. 当前存在的问题与待办
-- `NEXT-01`：尚未在真实网络环境下用真实 QQ 音乐 VIP 账号扫码/Cookie 实机试听验证（Mock 全链路已 100% 验证）。
-- `NEXT-02`：远端 `origin/main` 仍有初始 `README.md` 提交（`7ee089b`）待确认是否合并推送。
+- 本地服务（`http://localhost:3000/`）运行中，等待用户使用真实 QQ 音乐 VIP 账号扫码/Cookie 实机体验收藏加歌与同房听歌。
 
 ## 3. 需要用户提供 / 决策什么
-- 是否立即本地启动服务试听验证（`npm.cmd start`），以及是否需要把当前代码合并推送到 GitHub `origin/main`。
+- 暂无阻塞决策；可直接在浏览器体验完整功能并反馈任何实机问题。
 
 ## 4. 下一步要做什么
-1. 用户运行 `npm.cmd start`（或由 Agent 启动后台服务），用电脑/手机浏览器打开提示的地址体验并测试真实 QQ 扫码/Cookie 登录。
-2. 若需要同步到 GitHub，执行 `git pull origin main --allow-unrelated-histories`（保留本地 `README.md`）后 `git push -u origin main`。
+1. 用户打开 `http://localhost:3000/`（或手机同 Wi-Fi 局域网 IP `:3000`）登录 QQ 音乐体验搜歌、歌单点歌、收藏加歌与多端同步听歌。
 
 ## 5. 当前进度总览
 - **研发框架与需求契约**：`100%`
-- **业务任务卡归档进度**：`4 / 4`（`100%`，MVE 已完整交付）
+- **业务任务卡归档进度**：`7 / 7`（`100%`，`T01`~`T07` 全部归档）
