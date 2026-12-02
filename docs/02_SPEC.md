@@ -178,3 +178,50 @@ export type ErrorCode =
 - `2026-12-02`：六期扩展（歌单批量顺序/随机播放）：
   - `WsClientMessage` 新增 `ENQUEUE_BATCH`（`{ tracks: Track[], shuffle?: boolean, replaceQueue?: boolean }`）；
   - `RoomManager.enqueueBatch` 支持顺序/随机批量入队与可选替换当前队列，前端 QQ/网易云歌单详情顶部新增对应控制栏。
+
+---
+
+## 七、七期增量契约：房间级歌单分组队列（2026-12-02）
+
+### 数据模型
+
+```ts
+export type PlaylistSource = 'qq' | 'netease';
+export type PlaylistPlaybackMode = 'sequence' | 'shuffle';
+
+export interface PlaylistQueueItem {
+  playlistQueueId: string;
+  playlistId: string;
+  playlistTitle: string;
+  playlistSource: PlaylistSource;
+  coverUrl?: string;
+  tracks: Track[];             // 入队时的曲目快照，保持原始展示顺序
+  playbackMode: PlaylistPlaybackMode;
+  playbackOrder: number[];     // 原曲目数组下标；随机顺序在入队时生成并持久化
+  nextTrackIndex: number;      // playbackOrder 中下首待播的位置
+  addedBy: string;
+  addedAt: number;
+}
+```
+
+- `RoomSnapshot` 新增 `playlistQueue: PlaylistQueueItem[]` 与 `activePlaylistQueueId: string | null`。被单曲队列暂时压后的活动歌单仍保留其 ID 与 `nextTrackIndex`，从而可继续播放。
+- 服务端最多接受每组 `5,000` 首有效曲目；无曲目、字段非法或超限时通过 WS `ERROR/ERR_INVALID_PAYLOAD` 拒绝，不修改房间状态。
+- `PlaylistQueueItem.tracks` 是共享曲目快照，不是普通待播歌曲；`queue` 只保留用户单曲点歌。歌单组入队后，所有房间成员可从同一快照查看和操作。
+
+### WebSocket 与播放行为
+
+- 新增客户端消息：
+  - `{ type: "ENQUEUE_PLAYLIST_GROUP", payload: { playlistId, playlistTitle, playlistSource, coverUrl?, tracks, playbackMode } }`
+  - `{ type: "REMOVE_PLAYLIST_GROUP", payload: { playlistQueueId } }`
+- 移除 `ENQUEUE_BATCH` 与 `RoomManager.enqueueBatch`；整单按钮发送一次 `ENQUEUE_PLAYLIST_GROUP`，不再产生逐曲普通队列项。移除「替换当前队列」开关。
+- `RoomManager.enqueuePlaylistGroup(roomId, playlist, tracks, addedBy, playbackMode): RoomSnapshot` 追加一个歌单组。房间空闲且无待播单曲时立即以首曲开播，否则按加入顺序等待。
+- `NEXT` / `TRACK_ENDED` 的下一项优先级冻结为：普通单曲队列 → 当前活动歌单的剩余曲目 → 后续歌单组（FIFO）→ 开启自动推荐时的推荐队列。活动歌单遇到新单曲时，当前音轨自然结束后暂停推进，待普通单曲播完继续。
+- 顺序模式使用 `playbackOrder = [0..n-1]`；随机模式由服务端生成一次随机排列并随组持久化，展开曲目仍按原始歌单顺序显示。
+- 歌单所有曲目播放完后删除该组；已结束曲目照常进入历史。移除活动歌单组时仅丢弃未播曲目，当前正在播放的音轨不强制中断。
+- 新增移除接口 `RoomManager.removePlaylistGroup(roomId, playlistQueueId): RoomSnapshot`。
+
+### 持久化、前端与兼容边界
+
+- `.data/room_state.json` 额外持久化 `playlistQueue` 与 `activePlaylistQueueId`；原有 `currentItem` 仍按既有规则在重启后暂停恢复。随机排列和游标一并保存，避免重启后重复或漏播。
+- `QueuePanel` 在普通单曲区和推荐区之间显示共享歌单组；点击卡片展开可滚动浏览曲目，提供移除操作。QQ/网易云详情页的顺序/随机按钮各新增一个歌单组，不改变普通队列数量。
+- 独立单曲点歌/插播、推荐队列、单曲循环及播放历史的既有行为保持不变；本期不新增第三方依赖，也不配置公网固定网址。
