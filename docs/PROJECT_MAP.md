@@ -35,6 +35,7 @@
 | 2026-12-01 | `T14` | `src/server/app.ts, tests/e2e.test.ts` | createApp() 共享 qqAdapter/qqSessionStore 并挂载 roomManager.setRecommendProvider；tests/e2e.test.ts 覆盖 TC-01~TC-07 |
 | 2026-12-02 | `T15` | `src/shared/types.ts, src/server/roomManager.ts, src/server/wsHub.ts, tests/roomManager.test.ts` | RECOMMEND_QUEUE_TARGET=20; RoomManager.setRecommendBatchProvider / ensureRecommendQueue / playRecommendItem / removeRecommendItem / refreshRecommendQueue; WsClientMessage PLAY_RECOMMEND_ITEM / REMOVE_RECOMMEND_ITEM / REFRESH_RECOMMEND; RoomSnapshot.recommendQueue; QueueItem.isRecommended |
 | 2026-12-02 | `T16` | `src/client/hooks/useRoomSync.ts, src/client/components/QueuePanel.tsx, src/client/components/PlayerBar.tsx, src/client/App.tsx, tests/clientSync.test.ts` | useRoomSync 导出 recommendQueue/playRecommendItem/removeRecommendItem/refreshRecommend；QueuePanel 展示待播队列与推荐续播列表（换一批/立即播放/移除）；PlayerBar 导出 clampVolume 并提供音量拖拽条、静音按钮与 localStorage 持久化（shareroom_volume, shareroom_muted） |
+| 2026-12-02 | `T17` | `src/server/app.ts, tests/e2e.test.ts, tests/roomManager.test.ts` | src/server/app.ts 中 roomManager.setRecommendBatchProvider |
 <!-- MAP-TABLE-END -->
 
 ## 三、关键约定

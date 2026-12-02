@@ -39,17 +39,22 @@ export function createApp(options: CreateAppOptions = {}): {
   const qqSessionStore =
     options.qqMusicOptions?.sessionStore ?? new SessionStore();
 
-  roomManager.setRecommendProvider(async (_roomId, recentTracks) => {
+  roomManager.setRecommendBatchProvider(async (_roomId, recentTracks, neededCount) => {
+    if (neededCount <= 0) {
+      return [];
+    }
     try {
       const session = qqSessionStore.getLatestActiveSession() ?? undefined;
       const tracks = await qqAdapter.getRecommendTracks(session);
       if (tracks.length === 0) {
-        return null;
+        return [];
       }
       const recentMids = new Set(recentTracks.map((t) => t.mid));
-      return tracks.find((t) => !recentMids.has(t.mid)) ?? tracks[0];
+      const filtered = tracks.filter((t) => !recentMids.has(t.mid));
+      const candidates = filtered.length > 0 ? filtered : tracks;
+      return candidates.slice(0, neededCount);
     } catch {
-      return null;
+      return [];
     }
   });
 

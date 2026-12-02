@@ -389,6 +389,7 @@ describe('T01 Core Room Sync Engine', () => {
 
     it('TC-03: triggers auto-recommend on empty queue and falls back to idle on provider error', async () => {
       const { app, roomManager } = createApp();
+      roomManager.setRecommendBatchProvider(null);
       const server = http.createServer(app);
       attachWsHub(server, roomManager);
       await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));

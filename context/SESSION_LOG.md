@@ -2,6 +2,12 @@
 
 > 按时间倒序记录。每次有效开发、排障或 `collect` 归档收尾时追加一条，确保任何新打开的 Agent 都能快速回溯脉络。
 
+## 2026-12-02 09:52 | Agent: Sub-Agent (T17) | 归档 批量推荐续播集成与四期端到端测试
+- **改动摘要**：交付文件 `src/server/app.ts, tests/e2e.test.ts, tests/roomManager.test.ts`；对外接口：src/server/app.ts 中 roomManager.setRecommendBatchProvider
+- **交接与坑点备注**：createApp() 默认挂载 setRecommendBatchProvider 后，wsHub 进房会异步调用 ensureRecommendQueue 并广播 ROOM_SNAPSHOT；WS 测试需注意过滤异步快照，若测试旧版单曲 recommendProvider 回退需显式 setRecommendBatchProvider(null)。
+- **验证结果**：门禁 3 白名单与门禁 4 erify_cmd 实测通过，已 Squash 合并至 `main`。
+- **遗留 / 下一步**：主会话执行 orchestrate.ps1 collect T17 合并归档到 main
+
 ## 2026-12-02 09:46 | Agent: Sub-Agent (T16) | 归档 前端推荐续播列表展示与音量控制拖拽条
 - **改动摘要**：交付文件 `src/client/hooks/useRoomSync.ts, src/client/components/QueuePanel.tsx, src/client/components/PlayerBar.tsx, src/client/App.tsx, tests/clientSync.test.ts`；对外接口：useRoomSync 导出 recommendQueue/playRecommendItem/removeRecommendItem/refreshRecommend；QueuePanel 展示待播队列与推荐续播列表（换一批/立即播放/移除）；PlayerBar 导出 clampVolume 并提供音量拖拽条、静音按钮与 localStorage 持久化（shareroom_volume, shareroom_muted）
 - **交接与坑点备注**：PlayerBar 音量控制同步到 audio.volume 与 audio.muted，并在拖至 0 时自动静音、从静音拖大时自动取消静音

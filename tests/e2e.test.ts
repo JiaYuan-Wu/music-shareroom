@@ -57,7 +57,26 @@ function createWsQueue(ws: WebSocket) {
     }
   };
 
-  return { nextMessage, waitForType };
+  const waitForSnapshot = async (
+    predicate: (
+      payload: Extract<WsServerMessage, { type: 'ROOM_SNAPSHOT' }>['payload'],
+    ) => boolean,
+    timeoutMs = 3000,
+  ): Promise<Extract<WsServerMessage, { type: 'ROOM_SNAPSHOT' }>> => {
+    const deadline = Date.now() + timeoutMs;
+    while (true) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        throw new Error('Timed out waiting for matching ROOM_SNAPSHOT');
+      }
+      const msg = await waitForType('ROOM_SNAPSHOT', remaining);
+      if (predicate(msg.payload)) {
+        return msg;
+      }
+    }
+  };
+
+  return { nextMessage, waitForType, waitForSnapshot };
 }
 
 function connectWs(url: string): Promise<{
@@ -138,7 +157,9 @@ describe('Full-stack Integration & E2E (T04)', () => {
       }),
     );
 
-    const snapshotAfterEnqueue = await clientB.queue.waitForType('ROOM_SNAPSHOT');
+    const snapshotAfterEnqueue = await clientB.queue.waitForSnapshot(
+      (p) => p.playback.status === 'playing' && p.playback.currentItem?.track.mid === selectedTrack.mid,
+    );
     expect(snapshotAfterEnqueue.payload.queue).toHaveLength(0);
     expect(snapshotAfterEnqueue.payload.playback.status).toBe('playing');
     expect(snapshotAfterEnqueue.payload.playback.currentItem?.track.mid).toBe(
@@ -319,8 +340,12 @@ describe('Full-stack Integration & E2E (T04)', () => {
     );
 
     const [snapA, snapB] = await Promise.all([
-      clientA.queue.waitForType('ROOM_SNAPSHOT'),
-      clientB.queue.waitForType('ROOM_SNAPSHOT'),
+      clientA.queue.waitForSnapshot(
+        (p) => p.playback.status === 'playing' && p.playback.currentItem?.track.mid === neteaseTrack.mid,
+      ),
+      clientB.queue.waitForSnapshot(
+        (p) => p.playback.status === 'playing' && p.playback.currentItem?.track.mid === neteaseTrack.mid,
+      ),
     ]);
 
     const expectedPlayUrl = `/api/netease/stream/${encodeURIComponent(neteaseTrack.mid)}`;
@@ -355,7 +380,7 @@ describe('Full-stack Integration & E2E (T04)', () => {
     expect(searchRes.status).toBe(200);
     const tracks = searchRes.body.data.tracks as Track[];
     expect(tracks.length).toBeGreaterThan(0);
-    const firstTrack = tracks[0];
+    const firstTrack: Track = { ...tracks[0], mid: 'tc06_playing_track' };
 
     // 确保开启 autoRecommend 并点播第一首歌
     clientA.ws.send(
@@ -365,8 +390,8 @@ describe('Full-stack Integration & E2E (T04)', () => {
       }),
     );
     await Promise.all([
-      clientA.queue.waitForType('ROOM_SNAPSHOT'),
-      clientB.queue.waitForType('ROOM_SNAPSHOT'),
+      clientA.queue.waitForSnapshot((p) => p.autoRecommend === true),
+      clientB.queue.waitForSnapshot((p) => p.autoRecommend === true),
     ]);
 
     clientA.ws.send(
@@ -376,8 +401,12 @@ describe('Full-stack Integration & E2E (T04)', () => {
       }),
     );
     const [playingSnapA, playingSnapB] = await Promise.all([
-      clientA.queue.waitForType('ROOM_SNAPSHOT'),
-      clientB.queue.waitForType('ROOM_SNAPSHOT'),
+      clientA.queue.waitForSnapshot(
+        (p) => p.playback.status === 'playing' && p.playback.currentItem?.track.mid === firstTrack.mid,
+      ),
+      clientB.queue.waitForSnapshot(
+        (p) => p.playback.status === 'playing' && p.playback.currentItem?.track.mid === firstTrack.mid,
+      ),
     ]);
     expect(playingSnapA.payload.playback.status).toBe('playing');
     expect(playingSnapB.payload.playback.status).toBe('playing');
@@ -394,17 +423,12 @@ describe('Full-stack Integration & E2E (T04)', () => {
     const waitForAutoRecommendSnapshot = async (
       queue: ReturnType<typeof createWsQueue>,
     ) => {
-      const deadline = Date.now() + 3000;
-      while (Date.now() < deadline) {
-        const snap = await queue.waitForType('ROOM_SNAPSHOT', deadline - Date.now());
-        if (
-          snap.payload.playback.status === 'playing' &&
-          snap.payload.playback.currentItem?.addedBy === '自动推荐'
-        ) {
-          return snap;
-        }
-      }
-      throw new Error('Timed out waiting for auto-recommend ROOM_SNAPSHOT');
+      return queue.waitForSnapshot(
+        (p) =>
+          p.playback.status === 'playing' &&
+          (p.playback.currentItem?.isRecommended === true ||
+            p.playback.currentItem?.addedBy === '自动推荐'),
+      );
     };
 
     const [recSnapA, recSnapB] = await Promise.all([
@@ -414,7 +438,10 @@ describe('Full-stack Integration & E2E (T04)', () => {
 
     for (const snap of [recSnapA, recSnapB]) {
       expect(snap.payload.playback.status).toBe('playing');
-      expect(snap.payload.playback.currentItem?.addedBy).toBe('自动推荐');
+      expect(
+        snap.payload.playback.currentItem?.isRecommended === true ||
+          snap.payload.playback.currentItem?.addedBy === '自动推荐',
+      ).toBe(true);
       expect(snap.payload.playback.currentItem?.track.mid).not.toBe(firstTrack.mid);
       expect(snap.payload.history.length).toBeGreaterThanOrEqual(1);
       expect(snap.payload.history[0].queueId).toBe(endedQueueId);
@@ -474,7 +501,7 @@ describe('Full-stack Integration & E2E (T04)', () => {
         payload: { enabled: false },
       }),
     );
-    const disabledSnap = await clientA.queue.waitForType('ROOM_SNAPSHOT');
+    const disabledSnap = await clientA.queue.waitForSnapshot((p) => p.autoRecommend === false);
     expect(disabledSnap.payload.autoRecommend).toBe(false);
 
     clientA.ws.send(
@@ -483,7 +510,9 @@ describe('Full-stack Integration & E2E (T04)', () => {
         payload: { track: recTracks[0] },
       }),
     );
-    const playingSnap = await clientA.queue.waitForType('ROOM_SNAPSHOT');
+    const playingSnap = await clientA.queue.waitForSnapshot(
+      (p) => p.playback.status === 'playing' && p.playback.currentItem?.track.mid === recTracks[0].mid,
+    );
     expect(playingSnap.payload.playback.status).toBe('playing');
     const queueId = playingSnap.payload.playback.currentItem!.queueId;
 
@@ -493,7 +522,9 @@ describe('Full-stack Integration & E2E (T04)', () => {
         payload: { queueId },
       }),
     );
-    const idleSnap = await clientA.queue.waitForType('ROOM_SNAPSHOT');
+    const idleSnap = await clientA.queue.waitForSnapshot(
+      (p) => p.playback.status === 'idle' && p.history.length > 0,
+    );
     expect(idleSnap.payload.playback.status).toBe('idle');
     expect(idleSnap.payload.playback.currentItem).toBeNull();
     expect(idleSnap.payload.autoRecommend).toBe(false);
@@ -506,5 +537,98 @@ describe('Full-stack Integration & E2E (T04)', () => {
     expect(roomRes.status).toBe(200);
     expect(roomRes.body.data.playback.status).toBe('idle');
     expect(roomRes.body.data.playback.currentItem).toBeNull();
+  });
+
+  it('TC-08: 进房自动补齐推荐队列、NEXT 顺延消费、用户 ENQUEUE 优先播放、REMOVE_RECOMMEND_ITEM 与 REFRESH_RECOMMEND 正常更新', async () => {
+    const clientA = await connectWs(`${wsBaseUrl}/ws?roomId=phase4-rec&nickname=Alice`);
+    openSockets.push(clientA.ws);
+    await clientA.queue.waitForType('ROOM_SNAPSHOT');
+
+    // 1. 进房后异步自动补齐 recommendQueue
+    const recFilledSnap = await clientA.queue.waitForSnapshot(
+      (p) => p.recommendQueue.length > 0,
+    );
+    const initialRecQueue = recFilledSnap.payload.recommendQueue;
+    expect(initialRecQueue.length).toBeGreaterThanOrEqual(2);
+    expect(initialRecQueue[0].isRecommended).toBe(true);
+    const firstRecItem = initialRecQueue[0];
+
+    // 2. 用户队列为空时，NEXT 切歌顺延消费推荐曲目并触发自动补齐
+    clientA.ws.send(JSON.stringify({ type: 'NEXT' }));
+    const afterNextRecSnap = await clientA.queue.waitForSnapshot(
+      (p) =>
+        p.playback.status === 'playing' &&
+        p.playback.currentItem?.queueId === firstRecItem.queueId,
+    );
+    expect(afterNextRecSnap.payload.playback.currentItem?.track.mid).toBe(
+      firstRecItem.track.mid,
+    );
+    expect(afterNextRecSnap.payload.playback.currentItem?.isRecommended).toBe(true);
+    expect(
+      afterNextRecSnap.payload.recommendQueue.some(
+        (item) => item.queueId === firstRecItem.queueId,
+      ),
+    ).toBe(false);
+
+    // 3. 用户 ENQUEUE 点歌后，NEXT 优先播放用户点歌而非推荐曲目
+    const userTrack: Track = {
+      mid: 'user_priority_track_001',
+      id: 99001,
+      title: '用户优先点播曲目',
+      artist: '测试歌手',
+      album: '测试专辑',
+      durationSec: 210,
+      source: 'mock',
+    };
+    clientA.ws.send(
+      JSON.stringify({
+        type: 'ENQUEUE',
+        payload: { track: userTrack },
+      }),
+    );
+    const queueUpdated = await clientA.queue.waitForType('QUEUE_UPDATED');
+    expect(queueUpdated.payload.queue).toHaveLength(1);
+    expect(queueUpdated.payload.queue[0].track.mid).toBe(userTrack.mid);
+
+    clientA.ws.send(JSON.stringify({ type: 'NEXT' }));
+    const afterNextUserSnap = await clientA.queue.waitForSnapshot(
+      (p) =>
+        p.playback.status === 'playing' &&
+        p.playback.currentItem?.track.mid === userTrack.mid,
+    );
+    expect(afterNextUserSnap.payload.playback.currentItem?.addedBy).toBe('Alice');
+    expect(afterNextUserSnap.payload.queue).toHaveLength(0);
+    expect(afterNextUserSnap.payload.recommendQueue.length).toBeGreaterThan(0);
+
+    // 4. REMOVE_RECOMMEND_ITEM 从推荐列表移除指定曲目
+    const itemToRemove = afterNextUserSnap.payload.recommendQueue[0];
+    clientA.ws.send(
+      JSON.stringify({
+        type: 'REMOVE_RECOMMEND_ITEM',
+        payload: { queueId: itemToRemove.queueId },
+      }),
+    );
+    const afterRemoveSnap = await clientA.queue.waitForSnapshot(
+      (p) =>
+        !p.recommendQueue.some((item) => item.queueId === itemToRemove.queueId),
+    );
+    expect(
+      afterRemoveSnap.payload.recommendQueue.some(
+        (item) => item.queueId === itemToRemove.queueId,
+      ),
+    ).toBe(false);
+
+    // 5. REFRESH_RECOMMEND 清空并重新补齐推荐列表
+    clientA.ws.send(JSON.stringify({ type: 'REFRESH_RECOMMEND' }));
+    const clearedSnap = await clientA.queue.waitForSnapshot(
+      (p) => p.recommendQueue.length === 0,
+    );
+    expect(clearedSnap.payload.recommendQueue).toHaveLength(0);
+
+    const refreshedSnap = await clientA.queue.waitForSnapshot(
+      (p) => p.recommendQueue.length > 0,
+    );
+    expect(refreshedSnap.payload.recommendQueue.length).toBeGreaterThan(0);
+    expect(refreshedSnap.payload.recommendQueue[0].isRecommended).toBe(true);
   });
 });

@@ -1,8 +1,8 @@
-﻿---
+---
 task_id: T17
 title: 批量推荐续播集成与四期端到端测试
 wave: 3
-status: READY
+status: ARCHIVED
 branch: feat/T17-recommend-e2e
 ---
 
@@ -46,14 +46,18 @@ branch: feat/T17-recommend-e2e
 <!-- HANDOVER-START -->
 ```json
 {
-  "status": "PENDING",
-  "mve_passed": false,
-  "delivered_files": [],
-  "public_interface": "",
-  "mve_evidence": "",
+  "status": "READY_FOR_MERGE",
+  "mve_passed": true,
+  "delivered_files": [
+    "src/server/app.ts",
+    "tests/e2e.test.ts",
+    "tests/roomManager.test.ts"
+  ],
+  "public_interface": "src/server/app.ts 中 roomManager.setRecommendBatchProvider",
+  "mve_evidence": "npm.cmd run build:client 构建成功；npx.cmd vitest run 全量 5 个测试文件 67/67 用例全部通过（含新增 E2E TC-08）；npx.cmd tsc --noEmit 类型检查 0 报错",
   "blockers": "",
-  "next_action": "",
-  "context_notes": ""
+  "next_action": "主会话执行 orchestrate.ps1 collect T17 合并归档到 main",
+  "context_notes": "createApp() 默认挂载 setRecommendBatchProvider 后，wsHub 进房会异步调用 ensureRecommendQueue 并广播 ROOM_SNAPSHOT；WS 测试需注意过滤异步快照，若测试旧版单曲 recommendProvider 回退需显式 setRecommendBatchProvider(null)。"
 }
 ```
 <!-- HANDOVER-END -->
