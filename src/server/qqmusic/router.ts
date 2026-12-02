@@ -322,6 +322,27 @@ export function createQQMusicRouter(
   );
 
   router.get(
+    '/lyric/:mid',
+    asyncHandler(async (req, res) => {
+      const mid =
+        typeof req.params.mid === 'string' ? req.params.mid.trim() : '';
+      if (!mid) {
+        throw new QQMusicError(
+          'ERR_INVALID_PAYLOAD',
+          '歌曲 mid 不能为空',
+          400,
+        );
+      }
+      const token = getSessionTokenFromRequest(req);
+      const explicitSession = token ? sessionStore.getSession(token) : null;
+      const session =
+        explicitSession ?? sessionStore.getLatestActiveSession() ?? undefined;
+      const lrc = await adapter.getLyric(mid, session);
+      res.json({ ok: true, data: { lrc } });
+    }),
+  );
+
+  router.get(
     '/stream/:mid',
     asyncHandler(async (req, res) => {
       const mid =

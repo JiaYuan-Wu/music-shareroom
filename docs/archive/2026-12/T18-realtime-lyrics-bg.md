@@ -2,7 +2,7 @@
 task_id: T18
 title: 双平台实时歌词接口与底部半透明背景歌词
 wave: 1
-status: READY
+status: ARCHIVED
 branch: feat/T18-realtime-lyrics-bg
 ---
 
@@ -54,14 +54,29 @@ branch: feat/T18-realtime-lyrics-bg
 <!-- HANDOVER-START -->
 ```json
 {
-  "status": "PENDING",
-  "mve_passed": false,
-  "delivered_files": [],
-  "public_interface": "",
-  "mve_evidence": "",
+  "status": "READY_FOR_MERGE",
+  "mve_passed": true,
+  "delivered_files": [
+    "src/server/qqmusic/types.ts",
+    "src/server/qqmusic/adapter.ts",
+    "src/server/qqmusic/mockAdapter.ts",
+    "src/server/qqmusic/router.ts",
+    "src/server/netease/types.ts",
+    "src/server/netease/adapter.ts",
+    "src/server/netease/mockAdapter.ts",
+    "src/server/netease/router.ts",
+    "src/client/components/LyricsBackground.tsx",
+    "src/client/components/PlayerBar.tsx",
+    "src/client/App.tsx",
+    "tests/qqmusic.test.ts",
+    "tests/netease.test.ts",
+    "tests/clientSync.test.ts"
+  ],
+  "public_interface": "GET /api/qq/lyric/:mid, GET /api/netease/lyric/:id, parseLrc(lrcText), findActiveLyricIndex(lines, currentSec), LyricsBackground",
+  "mve_evidence": "npm.cmd run build:client && npx.cmd vitest run && npx.cmd tsc --noEmit 全部通过：5 个测试文件共 71 个用例全部通过（0 failed），客户端构建与 TypeScript 类型检查均通过。",
   "blockers": "",
-  "next_action": "",
-  "context_notes": ""
+  "next_action": "主会话执行 orchestrate.ps1 collect T18 完成校验与合入 main 分支。",
+  "context_notes": "QQ 与网易云歌词接口在上游异常时均优雅降级返回空字符串，前端通过 localStorage key shareroom_lyrics_enabled 持久化歌词开关状态（默认开启）。"
 }
 ```
 <!-- HANDOVER-END -->

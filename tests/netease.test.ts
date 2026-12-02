@@ -319,6 +319,10 @@ describe('Netease Music Adapter & Router (T08)', () => {
             status: 200,
             body: { code: 200, data: [{ url: null }] },
           }),
+        lyric: vi.fn().mockResolvedValue({
+          status: 200,
+          body: { lrc: { lyric: '' } },
+        }),
       };
 
       const adapter = new NeteaseMusicAdapter(fakeApi);
@@ -486,5 +490,44 @@ describe('Netease Music T12 (SessionPersist & Quality)', () => {
       url: 'https://m8.music.126.net/fallback.mp3',
       contentType: 'audio/mpeg',
     });
+  });
+
+  it('TC-01 & TC-03: GET /api/netease/lyric/:id 返回标准 LRC，上游异常时优雅降级返回空字符串', async () => {
+    const sessionStore = new NeteaseSessionStore();
+    const mockAdapter = new MockNeteaseMusicAdapter();
+    const { app } = createApp({
+      registerRoutes: (expressApp) => {
+        expressApp.use(
+          '/api/netease',
+          createNeteaseRouter({
+            adapter: mockAdapter,
+            sessionStore,
+            mockMode: true,
+          }),
+        );
+      },
+    });
+
+    const res = await request(app).get('/api/netease/lyric/186016');
+    expect(res.status).toBe(200);
+    expect(res.body.ok).toBe(true);
+    expect(typeof res.body.data.lrc).toBe('string');
+    expect(res.body.data.lrc).toContain('[00:00.00]');
+
+    const lyricMock = vi.fn().mockResolvedValueOnce({
+      status: 200,
+      body: { lrc: { lyric: '[00:02.50]网易云测试歌词' } },
+    });
+    const realAdapter = new NeteaseMusicAdapter({
+      lyric: lyricMock,
+    } as unknown as NeteaseApiClient);
+    const lrc = await realAdapter.getLyric('186016');
+    expect(lrc).toBe('[00:02.50]网易云测试歌词');
+    expect(lyricMock).toHaveBeenCalledWith({ id: '186016' });
+
+    const brokenAdapter = new NeteaseMusicAdapter({
+      lyric: vi.fn().mockRejectedValue(new Error('netease lyric down')),
+    } as unknown as NeteaseApiClient);
+    await expect(brokenAdapter.getLyric('186016')).resolves.toBe('');
   });
 });

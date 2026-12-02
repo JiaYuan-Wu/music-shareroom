@@ -206,4 +206,16 @@ export class MockNeteaseMusicAdapter implements INeteaseMusicAdapter {
       contentType: 'audio/wav',
     };
   }
+
+  async getLyric(id: string): Promise<string> {
+    if (!String(id).trim()) {
+      return '';
+    }
+    return [
+      '[00:00.00]晴天 (Netease Mock) - 周杰伦',
+      '[00:04.50]刮风这天 我试过握着你手',
+      '[00:10.00]但偏偏 雨渐渐 大到我看你不见',
+      '[00:16.50]还要多久 我才能在你身边',
+    ].join('\n');
+  }
 }

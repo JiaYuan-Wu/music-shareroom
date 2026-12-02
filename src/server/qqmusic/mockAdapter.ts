@@ -329,4 +329,17 @@ export class MockQQMusicAdapter implements IQQMusicAdapter {
   async getRecommendTracks(_session?: QQSessionData): Promise<Track[]> {
     return MOCK_TRACKS.filter((t) => t.mid !== 'mock_unavailable');
   }
+
+  async getLyric(mid: string, _session?: QQSessionData): Promise<string> {
+    if (!mid.trim()) {
+      return '';
+    }
+    return [
+      '[00:00.00]晴天 - 周杰伦',
+      '[00:05.00]故事的小黄花',
+      '[00:10.50]从出生那年就飘着',
+      '[00:16.00]童年的荡秋千',
+      '[00:22.00]随记忆一直晃到现在',
+    ].join('\n');
+  }
 }

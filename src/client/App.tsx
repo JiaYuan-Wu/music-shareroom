@@ -27,6 +27,11 @@ import type {
   Track,
 } from '../shared/types';
 import { ChatPanel } from './components/ChatPanel';
+import {
+  LyricsBackground,
+  parseLrc,
+  type LyricLine,
+} from './components/LyricsBackground';
 import { NeteaseAuthModal } from './components/NeteaseAuthModal';
 import { PlayerBar } from './components/PlayerBar';
 import { QQAuthModal } from './components/QQAuthModal';
@@ -47,6 +52,7 @@ const NETEASE_SESSION_TOKEN_KEY = 'netease_session_token';
 const AUDIO_QUALITY_KEY = 'shareroom_audio_quality';
 const AUDIO_EFFECT_KEY = 'shareroom_audio_effect';
 const DANMAKU_ENABLED_KEY = 'shareroom_danmaku_enabled';
+const LYRICS_ENABLED_KEY = 'shareroom_lyrics_enabled';
 
 type MobileTab = 'queue' | 'chat' | 'search' | 'playlists' | 'netease';
 
@@ -117,6 +123,16 @@ function getInitialDanmakuEnabled(): boolean {
   return true;
 }
 
+function getInitialLyricsEnabled(): boolean {
+  try {
+    const saved = window.localStorage.getItem(LYRICS_ENABLED_KEY);
+    if (saved === 'false') return false;
+  } catch {
+    // Ignore
+  }
+  return true;
+}
+
 export default function App() {
   const [roomId, setRoomId] = useState<string>(() =>
     parseRoomIdFromPath(window.location.pathname),
@@ -143,6 +159,9 @@ export default function App() {
   const [audioQuality, setAudioQuality] = useState<AudioQuality>(getInitialAudioQuality);
   const [audioEffect, setAudioEffect] = useState<AudioEffectPreset>(getInitialAudioEffect);
   const [danmakuEnabled, setDanmakuEnabled] = useState<boolean>(getInitialDanmakuEnabled);
+  const [lyricsEnabled, setLyricsEnabled] = useState<boolean>(getInitialLyricsEnabled);
+  const [lyricLines, setLyricLines] = useState<LyricLine[]>([]);
+  const [lyricTimeSec, setLyricTimeSec] = useState<number>(0);
 
   // Add-to-playlist modal state
   const [favoriteTargetTrack, setFavoriteTargetTrack] = useState<Track | null>(null);
@@ -228,6 +247,49 @@ export default function App() {
       cancelled = true;
     };
   }, [sessionToken]);
+
+  const currentTrackMid = playback.currentItem?.track.mid ?? '';
+  const currentTrackSource = playback.currentItem?.track.source ?? 'qq';
+
+  // Fetch lyrics when current track changes
+  useEffect(() => {
+    if (!currentTrackMid) {
+      setLyricLines([]);
+      setLyricTimeSec(0);
+      return;
+    }
+
+    let cancelled = false;
+    const endpoint =
+      currentTrackSource === 'netease'
+        ? `/api/netease/lyric/${encodeURIComponent(currentTrackMid)}`
+        : `/api/qq/lyric/${encodeURIComponent(currentTrackMid)}`;
+
+    const headers: Record<string, string> = {};
+    if (currentTrackSource !== 'netease' && sessionToken) {
+      headers['X-QQ-Session'] = sessionToken;
+    }
+
+    fetch(endpoint, { headers })
+      .then((res) => res.json() as Promise<ApiResponse<{ lrc: string }>>)
+      .then((json) => {
+        if (cancelled) return;
+        if (json.ok && json.data?.lrc) {
+          setLyricLines(parseLrc(json.data.lrc));
+        } else {
+          setLyricLines([]);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setLyricLines([]);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentTrackMid, currentTrackSource, sessionToken]);
 
   // Verify existing Netease sessionToken on mount
   useEffect(() => {
@@ -343,6 +405,18 @@ export default function App() {
       const nextValue = !prev;
       try {
         window.localStorage.setItem(DANMAKU_ENABLED_KEY, String(nextValue));
+      } catch {
+        // Ignore
+      }
+      return nextValue;
+    });
+  };
+
+  const handleToggleLyrics = () => {
+    setLyricsEnabled((prev) => {
+      const nextValue = !prev;
+      try {
+        window.localStorage.setItem(LYRICS_ENABLED_KEY, String(nextValue));
       } catch {
         // Ignore
       }
@@ -768,6 +842,13 @@ export default function App() {
         </div>
       </main>
 
+      {/* Realtime Lyrics Background */}
+      <LyricsBackground
+        lines={lyricLines}
+        currentSec={lyricTimeSec}
+        enabled={lyricsEnabled}
+      />
+
       {/* Player Bar */}
       <PlayerBar
         playback={playback}
@@ -781,6 +862,7 @@ export default function App() {
         audioEffect={audioEffect}
         chatMessages={chatMessages}
         danmakuEnabled={danmakuEnabled}
+        lyricsEnabled={lyricsEnabled}
         onPlay={play}
         onPause={pause}
         onSeek={seek}
@@ -791,6 +873,8 @@ export default function App() {
         onChangeAutoRecommend={setAutoRecommend}
         onChangeQuality={handleChangeQuality}
         onChangeEffect={handleChangeEffect}
+        onToggleLyrics={handleToggleLyrics}
+        onTimeUpdate={setLyricTimeSec}
       />
 
       {/* Add to Playlist Modal */}

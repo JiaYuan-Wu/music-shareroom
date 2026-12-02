@@ -67,6 +67,7 @@ export interface INeteaseMusicAdapter {
     session?: NeteaseSessionData,
     quality?: AudioQuality,
   ): Promise<NeteaseStreamResolveResult>;
+  getLyric(id: string): Promise<string>;
 }
 
 export interface NeteaseAuthStatusResponse extends NeteaseAuthStatus {

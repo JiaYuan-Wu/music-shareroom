@@ -46,6 +46,10 @@ export interface NeteaseApiClient {
     level: string;
     cookie?: string;
   }): Promise<NeteaseApiResponse<any>>;
+  lyric(params: {
+    id: string | number;
+    cookie?: string;
+  }): Promise<NeteaseApiResponse<any>>;
 }
 
 function getDefaultNeteaseApi(): NeteaseApiClient {
@@ -481,6 +485,19 @@ export class NeteaseMusicAdapter implements INeteaseMusicAdapter {
         '解析网易云音频播放链接失败',
         502,
       );
+    }
+  }
+
+  async getLyric(id: string): Promise<string> {
+    const cleanId = String(id).trim();
+    if (!cleanId) {
+      return '';
+    }
+    try {
+      const res = await this.api.lyric({ id: cleanId });
+      return String(res?.body?.lrc?.lyric ?? '');
+    } catch {
+      return '';
     }
   }
 }

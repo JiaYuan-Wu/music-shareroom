@@ -7,6 +7,10 @@ import {
 } from '../src/client/hooks/useRoomSync';
 import { AUDIO_EFFECT_PRESETS } from '../src/client/hooks/useAudioEffects';
 import { buildStreamUrl, clampVolume } from '../src/client/components/PlayerBar';
+import {
+  findActiveLyricIndex,
+  parseLrc,
+} from '../src/client/components/LyricsBackground';
 
 function makeQueueItem(durationSec: number): QueueItem {
   return {
@@ -248,5 +252,39 @@ describe('clampVolume', () => {
     expect(clampVolume(Number.NaN)).toBe(1);
     expect(clampVolume(Number.POSITIVE_INFINITY)).toBe(1);
     expect(clampVolume(Number.NEGATIVE_INFINITY)).toBe(1);
+  });
+});
+
+describe('LyricsBackground LRC helpers', () => {
+  it('TC-01: parseLrc parses [mm:ss.xx] & [mm:ss.xxx], filters blank lines, and sorts ascending', () => {
+    const rawLrc = [
+      '[ti:晴天]',
+      '[00:15.500]故事的小黄花',
+      '[00:05.25]   ',
+      '[00:10.00][01:02.30]从出生那年就飘着',
+      '[00:01.20]前奏',
+    ].join('\n');
+
+    const lines = parseLrc(rawLrc);
+    expect(lines).toEqual([
+      { timeSec: 1.2, text: '前奏' },
+      { timeSec: 10, text: '从出生那年就飘着' },
+      { timeSec: 15.5, text: '故事的小黄花' },
+      { timeSec: 62.3, text: '从出生那年就飘着' },
+    ]);
+
+    expect(findActiveLyricIndex(lines, 0.5)).toBe(-1);
+    expect(findActiveLyricIndex(lines, 1.2)).toBe(0);
+    expect(findActiveLyricIndex(lines, 12.0)).toBe(1);
+    expect(findActiveLyricIndex(lines, 15.5)).toBe(2);
+    expect(findActiveLyricIndex(lines, 120)).toBe(3);
+  });
+
+  it('TC-02: safely handles empty/instrumental LRC and invalid currentSec without throwing', () => {
+    expect(parseLrc('')).toEqual([]);
+    expect(parseLrc('[00:01.00]\n[ar:纯音乐]')).toEqual([]);
+    expect(findActiveLyricIndex([], 10)).toBe(-1);
+    expect(findActiveLyricIndex([{ timeSec: 5, text: 'line' }], -1)).toBe(-1);
+    expect(findActiveLyricIndex([{ timeSec: 5, text: 'line' }], Number.NaN)).toBe(-1);
   });
 });

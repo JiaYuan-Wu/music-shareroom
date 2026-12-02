@@ -42,6 +42,7 @@ export interface PlayerBarProps {
   audioEffect?: AudioEffectPreset;
   chatMessages?: ChatMessage[];
   danmakuEnabled?: boolean;
+  lyricsEnabled?: boolean;
   onPlay: () => void;
   onPause: () => void;
   onSeek: (positionSec: number) => void;
@@ -52,6 +53,8 @@ export interface PlayerBarProps {
   onChangeAutoRecommend?: (enabled: boolean) => void;
   onChangeQuality?: (quality: AudioQuality) => void;
   onChangeEffect?: (effect: AudioEffectPreset) => void;
+  onToggleLyrics?: () => void;
+  onTimeUpdate?: (currentSec: number) => void;
 }
 
 const VOLUME_STORAGE_KEY = 'shareroom_volume';
@@ -129,6 +132,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   audioEffect = 'flat',
   chatMessages = [],
   danmakuEnabled = true,
+  lyricsEnabled = true,
   onPlay,
   onPause,
   onSeek,
@@ -139,6 +143,8 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   onChangeAutoRecommend,
   onChangeQuality,
   onChangeEffect,
+  onToggleLyrics,
+  onTimeUpdate,
 }) => {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [displaySec, setDisplaySec] = useState<number>(0);
@@ -279,6 +285,18 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
     return () => window.clearInterval(timer);
   }, [playback, serverTimeOffsetMs, currentItem, durationSec, isDragging]);
 
+  useEffect(() => {
+    onTimeUpdate?.(displaySec);
+  }, [displaySec, onTimeUpdate]);
+
+  const handleAudioTimeUpdate = () => {
+    const audio = audioRef.current;
+    if (!audio || isDragging || playback.status !== 'playing') return;
+    if (Number.isFinite(audio.currentTime)) {
+      setDisplaySec(audio.currentTime);
+    }
+  };
+
   const handleUnlockAutoplay = () => {
     const audio = audioRef.current;
     if (!audio || !currentItem) return;
@@ -354,6 +372,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
         ref={audioRef}
         preload="auto"
         onLoadedMetadata={handleLoadedMetadata}
+        onTimeUpdate={handleAudioTimeUpdate}
         onEnded={handleEnded}
       />
 
@@ -628,6 +647,23 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                       ))}
                     </select>
                   </label>
+                )}
+
+                {onToggleLyrics && (
+                  <button
+                    type="button"
+                    onClick={onToggleLyrics}
+                    aria-pressed={lyricsEnabled}
+                    aria-label={lyricsEnabled ? '隐藏背景歌词' : '显示背景歌词'}
+                    title={lyricsEnabled ? '隐藏背景歌词' : '显示背景歌词'}
+                    className={`inline-flex items-center justify-center rounded-lg border px-2 py-0.5 font-semibold transition ${
+                      lyricsEnabled
+                        ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                        : 'border-slate-700/80 bg-slate-800/80 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    词
+                  </button>
                 )}
               </div>
             </div>

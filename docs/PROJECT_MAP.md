@@ -36,6 +36,7 @@
 | 2026-12-02 | `T15` | `src/shared/types.ts, src/server/roomManager.ts, src/server/wsHub.ts, tests/roomManager.test.ts` | RECOMMEND_QUEUE_TARGET=20; RoomManager.setRecommendBatchProvider / ensureRecommendQueue / playRecommendItem / removeRecommendItem / refreshRecommendQueue; WsClientMessage PLAY_RECOMMEND_ITEM / REMOVE_RECOMMEND_ITEM / REFRESH_RECOMMEND; RoomSnapshot.recommendQueue; QueueItem.isRecommended |
 | 2026-12-02 | `T16` | `src/client/hooks/useRoomSync.ts, src/client/components/QueuePanel.tsx, src/client/components/PlayerBar.tsx, src/client/App.tsx, tests/clientSync.test.ts` | useRoomSync 导出 recommendQueue/playRecommendItem/removeRecommendItem/refreshRecommend；QueuePanel 展示待播队列与推荐续播列表（换一批/立即播放/移除）；PlayerBar 导出 clampVolume 并提供音量拖拽条、静音按钮与 localStorage 持久化（shareroom_volume, shareroom_muted） |
 | 2026-12-02 | `T17` | `src/server/app.ts, tests/e2e.test.ts, tests/roomManager.test.ts` | src/server/app.ts 中 roomManager.setRecommendBatchProvider |
+| 2026-12-02 | `T18` | `src/server/qqmusic/types.ts, src/server/qqmusic/adapter.ts, src/server/qqmusic/mockAdapter.ts, src/server/qqmusic/router.ts, src/server/netease/types.ts, src/server/netease/adapter.ts, src/server/netease/mockAdapter.ts, src/server/netease/router.ts, src/client/components/LyricsBackground.tsx, src/client/components/PlayerBar.tsx, src/client/App.tsx, tests/qqmusic.test.ts, tests/netease.test.ts, tests/clientSync.test.ts` | GET /api/qq/lyric/:mid, GET /api/netease/lyric/:id, parseLrc(lrcText), findActiveLyricIndex(lines, currentSec), LyricsBackground |
 <!-- MAP-TABLE-END -->
 
 ## 三、关键约定

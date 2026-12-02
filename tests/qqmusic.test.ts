@@ -880,4 +880,47 @@ describe('QQ Music T12 (SessionPersist / Quality / Recommend)', () => {
       statusCode: 502,
     });
   });
+
+  it('TC-01 & TC-03: GET /api/qq/lyric/:mid 返回标准 LRC，上游异常时优雅降级返回空字符串', async () => {
+    const sessionStore = new SessionStore();
+    const mockAdapter = new MockQQMusicAdapter();
+    const { app } = createApp({
+      registerRoutes: (expressApp) => {
+        expressApp.use(
+          '/api/qq',
+          createQQMusicRouter({
+            adapter: mockAdapter,
+            sessionStore,
+            mockMode: true,
+          }),
+        );
+      },
+    });
+
+    const res = await request(app).get('/api/qq/lyric/mock_001');
+    expect(res.status).toBe(200);
+    expect(res.body.ok).toBe(true);
+    expect(typeof res.body.data.lrc).toBe('string');
+    expect(res.body.data.lrc).toContain('[00:00.00]');
+
+    const mockGet = vi.fn().mockResolvedValueOnce({
+      data: { lyric: '[00:01.00]测试歌词' },
+    });
+    const realAdapter = new QQMusicAdapter({
+      get: mockGet,
+    } as unknown as AxiosInstance);
+    const lrc = await realAdapter.getLyric('0039MnYb0qxYhV');
+    expect(lrc).toBe('[00:01.00]测试歌词');
+    expect(mockGet).toHaveBeenCalledWith(
+      'https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg',
+      expect.objectContaining({
+        params: { songmid: '0039MnYb0qxYhV', format: 'json', nobase64: 1 },
+      }),
+    );
+
+    const brokenAdapter = new QQMusicAdapter({
+      get: vi.fn().mockRejectedValue(new Error('lyric upstream error')),
+    } as unknown as AxiosInstance);
+    await expect(brokenAdapter.getLyric('0039MnYb0qxYhV')).resolves.toBe('');
+  });
 });

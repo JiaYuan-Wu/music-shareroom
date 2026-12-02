@@ -85,6 +85,7 @@ export interface IQQMusicAdapter {
     quality?: AudioQuality,
   ): Promise<StreamResolveResult>;
   getRecommendTracks(session?: QQSessionData): Promise<Track[]>;
+  getLyric(mid: string, session?: QQSessionData): Promise<string>;
 }
 
 export interface QQAuthStatusResponse extends QQAuthStatus {

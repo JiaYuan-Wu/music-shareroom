@@ -887,4 +887,30 @@ export class QQMusicAdapter implements IQQMusicAdapter {
       502,
     );
   }
+
+  async getLyric(mid: string, session?: QQSessionData): Promise<string> {
+    const cleanMid = mid.trim();
+    if (!cleanMid) {
+      return '';
+    }
+    try {
+      const resp = await this.http.get(
+        'https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg',
+        {
+          params: {
+            songmid: cleanMid,
+            format: 'json',
+            nobase64: 1,
+          },
+          headers: {
+            ...QQ_HEADERS,
+            ...(session ? { Cookie: session.cookieString } : {}),
+          },
+        },
+      );
+      return String(resp.data?.lyric ?? '');
+    } catch {
+      return '';
+    }
+  }
 }

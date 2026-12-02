@@ -234,6 +234,22 @@ export function createNeteaseRouter(
   );
 
   router.get(
+    '/lyric/:id',
+    asyncHandler(async (req, res) => {
+      const id = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+      if (!id) {
+        throw new NeteaseMusicError(
+          'ERR_INVALID_PAYLOAD',
+          '歌曲 id 不能为空',
+          400,
+        );
+      }
+      const lrc = await adapter.getLyric(id);
+      res.json({ ok: true, data: { lrc } });
+    }),
+  );
+
+  router.get(
     '/stream/:id',
     asyncHandler(async (req, res) => {
       const id = typeof req.params.id === 'string' ? req.params.id.trim() : '';
