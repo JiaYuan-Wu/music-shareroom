@@ -610,4 +610,73 @@ describe('T01 Core Room Sync Engine', () => {
       }
     });
   });
+
+  describe('T22 Room State & Queue Persistence', () => {
+    it('TC-01: persists queue, currentItem, playMode, and autoRecommend to statePersistPath and restores on new RoomManager instance', () => {
+      const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'room-state-'));
+      const tempFile = path.join(tempDir, 'nested', 'room_state.json');
+
+      try {
+        const manager1 = new RoomManager({ statePersistPath: tempFile });
+        manager1.enqueue('main', sampleTrackA, 'Alice');
+        manager1.enqueue('main', sampleTrackB, 'Bob');
+        manager1.seek('main', 42);
+        manager1.setPlayMode('main', 'single_loop');
+        manager1.setAutoRecommend('main', false);
+
+        // Second room with its own queue and settings
+        manager1.enqueue('party', sampleTrackB, 'Charlie');
+        manager1.setPlayMode('party', 'sequence');
+
+        // Reconstruct RoomManager from the same statePersistPath
+        const manager2 = new RoomManager({ statePersistPath: tempFile });
+        const restoredMain = manager2.getSnapshot('main');
+        expect(restoredMain.playback.status).toBe('paused');
+        expect(restoredMain.playback.currentItem?.track.mid).toBe(sampleTrackA.mid);
+        expect(restoredMain.playback.playUrl).toBe('/api/qq/stream/001abc');
+        expect(restoredMain.playback.positionSec).toBe(42);
+        expect(restoredMain.queue).toHaveLength(1);
+        expect(restoredMain.queue[0].track.mid).toBe(sampleTrackB.mid);
+        expect(restoredMain.queue[0].addedBy).toBe('Bob');
+        expect(restoredMain.playMode).toBe('single_loop');
+        expect(restoredMain.autoRecommend).toBe(false);
+
+        const restoredParty = manager2.getSnapshot('party');
+        expect(restoredParty.playback.status).toBe('paused');
+        expect(restoredParty.playback.currentItem?.track.mid).toBe(sampleTrackB.mid);
+        expect(restoredParty.queue).toEqual([]);
+        expect(restoredParty.playMode).toBe('sequence');
+        expect(restoredParty.autoRecommend).toBe(true);
+      } finally {
+        fs.rmSync(tempDir, { recursive: true, force: true });
+      }
+    });
+
+    it('TC-02: safely ignores missing or corrupted statePersistPath file', () => {
+      const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'room-state-corrupt-'));
+      const missingFile = path.join(tempDir, 'missing.json');
+      const corruptFile = path.join(tempDir, 'corrupt.json');
+
+      try {
+        const managerMissing = new RoomManager({ statePersistPath: missingFile });
+        const snapMissing = managerMissing.getSnapshot('main');
+        expect(snapMissing.playback.status).toBe('idle');
+        expect(snapMissing.playback.currentItem).toBeNull();
+        expect(snapMissing.queue).toEqual([]);
+        expect(snapMissing.playMode).toBe('sequence');
+        expect(snapMissing.autoRecommend).toBe(true);
+
+        fs.writeFileSync(corruptFile, '{not-valid-json', 'utf8');
+        const managerCorrupt = new RoomManager({ statePersistPath: corruptFile });
+        const snapCorrupt = managerCorrupt.getSnapshot('main');
+        expect(snapCorrupt.playback.status).toBe('idle');
+        expect(snapCorrupt.playback.currentItem).toBeNull();
+        expect(snapCorrupt.queue).toEqual([]);
+        expect(snapCorrupt.playMode).toBe('sequence');
+        expect(snapCorrupt.autoRecommend).toBe(true);
+      } finally {
+        fs.rmSync(tempDir, { recursive: true, force: true });
+      }
+    });
+  });
 });

@@ -35,12 +35,22 @@ interface InternalRoom {
   members: Map<string, RoomMember>;
 }
 
+interface PersistedRoomState {
+  queue: QueueItem[];
+  currentItem: QueueItem | null;
+  playUrl: string | null;
+  positionSec: number;
+  playMode: PlayMode;
+  autoRecommend: boolean;
+}
+
 export interface RoomManagerOptions {
   now?: () => number;
   resolvePlayUrl?: (track: Track) => string;
   recommendProvider?: RecommendProvider;
   recommendBatchProvider?: RecommendBatchProvider;
   historyPersistPath?: string | null;
+  statePersistPath?: string | null;
 }
 
 export function normalizeRoomId(roomId?: string): string {
@@ -59,6 +69,8 @@ export class RoomManager {
   private readonly pendingBatchRecommendRooms = new Set<string>();
   private readonly historyPersistPath: string | null;
   private readonly persistedHistories = new Map<string, QueueItem[]>();
+  private readonly statePersistPath: string | null;
+  private readonly persistedStates = new Map<string, PersistedRoomState>();
 
   constructor(options: RoomManagerOptions = {}) {
     this.now = options.now ?? (() => Date.now());
@@ -70,18 +82,39 @@ export class RoomManager {
           : `/api/qq/stream/${encodeURIComponent(track.mid)}`);
     this.recommendProvider = options.recommendProvider ?? null;
     this.recommendBatchProvider = options.recommendBatchProvider ?? null;
-    if (options.historyPersistPath !== undefined) {
-      this.historyPersistPath =
-        typeof options.historyPersistPath === 'string' && options.historyPersistPath.trim().length > 0
-          ? options.historyPersistPath
-          : null;
-    } else {
-      this.historyPersistPath =
-        process.env.NODE_ENV !== 'test'
-          ? path.resolve(process.cwd(), '.data/room_history.json')
-          : null;
-    }
+    this.historyPersistPath = this.resolvePersistPath(
+      options.historyPersistPath,
+      '.data/room_history.json'
+    );
+    this.statePersistPath = this.resolvePersistPath(
+      options.statePersistPath,
+      '.data/room_state.json'
+    );
     this.loadPersistedHistories();
+    this.loadPersistedStates();
+  }
+
+  private resolvePersistPath(
+    optionPath: string | null | undefined,
+    defaultRelativePath: string
+  ): string | null {
+    if (optionPath !== undefined) {
+      return typeof optionPath === 'string' && optionPath.trim().length > 0 ? optionPath : null;
+    }
+    return process.env.NODE_ENV !== 'test'
+      ? path.resolve(process.cwd(), defaultRelativePath)
+      : null;
+  }
+
+  private isValidQueueItem(item: unknown): item is QueueItem {
+    return (
+      typeof item === 'object' &&
+      item !== null &&
+      typeof (item as QueueItem).queueId === 'string' &&
+      typeof (item as QueueItem).track === 'object' &&
+      (item as QueueItem).track !== null &&
+      typeof (item as QueueItem).track.mid === 'string'
+    );
   }
 
   private loadPersistedHistories(): void {
@@ -102,15 +135,7 @@ export class RoomManager {
           continue;
         }
         const validItems = items
-          .filter(
-            (item): item is QueueItem =>
-              typeof item === 'object' &&
-              item !== null &&
-              typeof (item as QueueItem).queueId === 'string' &&
-              typeof (item as QueueItem).track === 'object' &&
-              (item as QueueItem).track !== null &&
-              typeof (item as QueueItem).track.mid === 'string'
-          )
+          .filter((item): item is QueueItem => this.isValidQueueItem(item))
           .slice(0, MAX_HISTORY_ITEMS);
         if (validItems.length > 0) {
           this.persistedHistories.set(normalizeRoomId(roomId), validItems);
@@ -146,6 +171,92 @@ export class RoomManager {
     }
   }
 
+  private loadPersistedStates(): void {
+    if (!this.statePersistPath) {
+      return;
+    }
+    try {
+      if (!fs.existsSync(this.statePersistPath)) {
+        return;
+      }
+      const raw = fs.readFileSync(this.statePersistPath, 'utf8');
+      const parsed = JSON.parse(raw) as unknown;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return;
+      }
+      for (const [roomId, state] of Object.entries(parsed as Record<string, unknown>)) {
+        if (!state || typeof state !== 'object' || Array.isArray(state)) {
+          continue;
+        }
+        const rawObj = state as Record<string, unknown>;
+        const queue = Array.isArray(rawObj.queue)
+          ? rawObj.queue.filter((item): item is QueueItem => this.isValidQueueItem(item))
+          : [];
+        const currentItem = this.isValidQueueItem(rawObj.currentItem) ? rawObj.currentItem : null;
+        const playUrl = currentItem
+          ? typeof rawObj.playUrl === 'string' && rawObj.playUrl.length > 0
+            ? rawObj.playUrl
+            : this.resolvePlayUrl(currentItem.track)
+          : null;
+        const positionSec =
+          currentItem && typeof rawObj.positionSec === 'number' && Number.isFinite(rawObj.positionSec)
+            ? Math.max(0, rawObj.positionSec)
+            : 0;
+        const playMode: PlayMode =
+          rawObj.playMode === 'single_loop' || rawObj.playMode === 'sequence'
+            ? rawObj.playMode
+            : 'sequence';
+        const autoRecommend =
+          typeof rawObj.autoRecommend === 'boolean' ? rawObj.autoRecommend : true;
+
+        this.persistedStates.set(normalizeRoomId(roomId), {
+          queue,
+          currentItem,
+          playUrl,
+          positionSec,
+          playMode,
+          autoRecommend,
+        });
+      }
+    } catch {
+      // 文件不存在或损坏时静默忽略
+    }
+  }
+
+  private persistStates(): void {
+    if (!this.statePersistPath) {
+      return;
+    }
+    try {
+      const data: Record<string, PersistedRoomState> = {};
+      for (const [roomId, state] of this.persistedStates.entries()) {
+        data[roomId] = {
+          queue: [...state.queue],
+          currentItem: state.currentItem,
+          playUrl: state.playUrl,
+          positionSec: state.positionSec,
+          playMode: state.playMode,
+          autoRecommend: state.autoRecommend,
+        };
+      }
+      for (const [roomId, room] of this.rooms.entries()) {
+        const currentItem = room.playback.currentItem;
+        data[roomId] = {
+          queue: [...room.queue],
+          currentItem,
+          playUrl: currentItem ? room.playback.playUrl : null,
+          positionSec: currentItem ? Math.max(0, room.playback.positionSec) : 0,
+          playMode: room.playMode,
+          autoRecommend: room.autoRecommend,
+        };
+      }
+      fs.mkdirSync(path.dirname(this.statePersistPath), { recursive: true });
+      fs.writeFileSync(this.statePersistPath, JSON.stringify(data, null, 2), 'utf8');
+    } catch {
+      // 持久化异常不影响主流程
+    }
+  }
+
   setRecommendProvider(provider: RecommendProvider | null): void {
     this.recommendProvider = provider;
   }
@@ -172,20 +283,24 @@ export class RoomManager {
     let room = this.rooms.get(id);
     if (!room) {
       const restoredHistory = this.persistedHistories.get(id);
+      const restoredState = this.persistedStates.get(id);
+      const currentItem = restoredState?.currentItem ?? null;
       room = {
         roomId: id,
         playback: {
-          status: 'idle',
-          currentItem: null,
-          playUrl: null,
-          positionSec: 0,
+          status: currentItem ? 'paused' : 'idle',
+          currentItem,
+          playUrl: currentItem
+            ? (restoredState?.playUrl ?? this.resolvePlayUrl(currentItem.track))
+            : null,
+          positionSec: currentItem ? (restoredState?.positionSec ?? 0) : 0,
           updatedAt: this.now(),
         },
-        queue: [],
+        queue: restoredState ? [...restoredState.queue] : [],
         recommendQueue: [],
         history: restoredHistory ? [...restoredHistory] : [],
-        playMode: 'sequence',
-        autoRecommend: true,
+        playMode: restoredState?.playMode ?? 'sequence',
+        autoRecommend: restoredState?.autoRecommend ?? true,
         chatMessages: [],
         members: new Map(),
       };
@@ -280,6 +395,8 @@ export class RoomManager {
       room.queue.push(item);
     }
 
+    this.persistStates();
+
     return {
       snapshot: this.buildSnapshot(room, nowMs),
       startedImmediately,
@@ -307,6 +424,8 @@ export class RoomManager {
       };
     }
 
+    this.persistStates();
+
     return { playback: { ...room.playback }, serverTime: nowMs };
   }
 
@@ -324,6 +443,8 @@ export class RoomManager {
       };
     }
 
+    this.persistStates();
+
     return { playback: { ...room.playback }, serverTime: nowMs };
   }
 
@@ -338,6 +459,7 @@ export class RoomManager {
         positionSec: clampedPos,
         updatedAt: nowMs,
       };
+      this.persistStates();
     }
 
     return { playback: { ...room.playback }, serverTime: nowMs };
@@ -495,6 +617,8 @@ export class RoomManager {
       this.triggerAutoRecommend(room);
     }
 
+    this.persistStates();
+
     return this.buildSnapshot(room, nowMs);
   }
 
@@ -512,6 +636,7 @@ export class RoomManager {
           positionSec: 0,
           updatedAt: nowMs,
         };
+        this.persistStates();
         return {
           advanced: true,
           snapshot: this.buildSnapshot(room, nowMs),
@@ -531,6 +656,7 @@ export class RoomManager {
   removeQueueItem(roomId: string | undefined, queueId: string): { queue: QueueItem[] } {
     const room = this.ensureRoom(roomId);
     room.queue = room.queue.filter((item) => item.queueId !== queueId);
+    this.persistStates();
     return { queue: [...room.queue] };
   }
 
@@ -560,6 +686,8 @@ export class RoomManager {
     };
 
     void this.ensureRecommendQueue(room.roomId);
+
+    this.persistStates();
 
     return {
       found: true,
@@ -620,12 +748,14 @@ export class RoomManager {
   setPlayMode(roomId: string | undefined, playMode: PlayMode): RoomSnapshot {
     const room = this.ensureRoom(roomId);
     room.playMode = playMode;
+    this.persistStates();
     return this.buildSnapshot(room, this.now());
   }
 
   setAutoRecommend(roomId: string | undefined, enabled: boolean): RoomSnapshot {
     const room = this.ensureRoom(roomId);
     room.autoRecommend = enabled;
+    this.persistStates();
     return this.buildSnapshot(room, this.now());
   }
 

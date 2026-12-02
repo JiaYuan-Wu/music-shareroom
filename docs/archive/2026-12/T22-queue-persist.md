@@ -2,7 +2,7 @@
 task_id: T22
 title: 服务端待播队列与当前曲目持久化（防重启丢失）
 wave: 1
-status: READY
+status: ARCHIVED
 branch: fix/T22-queue-persist
 ---
 
@@ -42,14 +42,17 @@ branch: fix/T22-queue-persist
 <!-- HANDOVER-START -->
 ```json
 {
-  "status": "PENDING",
-  "mve_passed": false,
-  "delivered_files": [],
-  "public_interface": "",
-  "mve_evidence": "",
+  "status": "READY_FOR_MERGE",
+  "mve_passed": true,
+  "delivered_files": [
+    "src/server/roomManager.ts",
+    "tests/roomManager.test.ts"
+  ],
+  "public_interface": "RoomManager(options?: { historyPersistPath?: string | null; statePersistPath?: string | null })",
+  "mve_evidence": "npx.cmd vitest run tests/roomManager.test.ts (15/15 passed) && npx.cmd tsc --noEmit (exit code 0)",
   "blockers": "",
-  "next_action": "",
-  "context_notes": ""
+  "next_action": "主会话运行 orchestrate.ps1 collect T22 合并并归档",
+  "context_notes": "RoomManager 新增 statePersistPath 持久化 queue/currentItem/playUrl/positionSec/playMode/autoRecommend（默认 .data/room_state.json，NODE_ENV=test 时默认 null），恢复非空 currentItem 时将 status 置为 paused 等待用户继续。"
 }
 ```
 <!-- HANDOVER-END -->
