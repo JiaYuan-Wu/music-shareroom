@@ -1,4 +1,7 @@
+import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
 import request from 'supertest';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
@@ -555,6 +558,56 @@ describe('T01 Core Room Sync Engine', () => {
       manager.setRecommendBatchProvider(async () => []);
       await expect(manager.ensureRecommendQueue('main')).resolves.toBeUndefined();
       expect(manager.getSnapshot('main').recommendQueue).toEqual([]);
+    });
+  });
+
+  describe('T19 Room History Persistence', () => {
+    it('TC-01: persists history to historyPersistPath and restores it on new RoomManager instance', () => {
+      const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'room-history-'));
+      const tempFile = path.join(tempDir, 'nested', 'room_history.json');
+
+      try {
+        const manager1 = new RoomManager({ historyPersistPath: tempFile });
+        manager1.enqueue('main', sampleTrackA, 'Alice');
+        manager1.enqueue('main', sampleTrackB, 'Bob');
+        const snap1 = manager1.next('main');
+        expect(snap1.history).toHaveLength(1);
+        expect(snap1.history[0].track.mid).toBe(sampleTrackA.mid);
+
+        // Second room should also persist independently
+        manager1.enqueue('party', sampleTrackB, 'Charlie');
+        manager1.next('party');
+
+        // Reconstruct RoomManager from the same file
+        const manager2 = new RoomManager({ historyPersistPath: tempFile });
+        const restoredMain = manager2.getSnapshot('main');
+        expect(restoredMain.history).toHaveLength(1);
+        expect(restoredMain.history[0].track.mid).toBe(sampleTrackA.mid);
+        expect(restoredMain.history[0].addedBy).toBe('Alice');
+
+        const restoredParty = manager2.getSnapshot('party');
+        expect(restoredParty.history).toHaveLength(1);
+        expect(restoredParty.history[0].track.mid).toBe(sampleTrackB.mid);
+      } finally {
+        fs.rmSync(tempDir, { recursive: true, force: true });
+      }
+    });
+
+    it('TC-02: safely ignores missing or corrupted historyPersistPath file', () => {
+      const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'room-history-corrupt-'));
+      const missingFile = path.join(tempDir, 'missing.json');
+      const corruptFile = path.join(tempDir, 'corrupt.json');
+
+      try {
+        const managerMissing = new RoomManager({ historyPersistPath: missingFile });
+        expect(managerMissing.getSnapshot('main').history).toEqual([]);
+
+        fs.writeFileSync(corruptFile, '{not-valid-json', 'utf8');
+        const managerCorrupt = new RoomManager({ historyPersistPath: corruptFile });
+        expect(managerCorrupt.getSnapshot('main').history).toEqual([]);
+      } finally {
+        fs.rmSync(tempDir, { recursive: true, force: true });
+      }
     });
   });
 });

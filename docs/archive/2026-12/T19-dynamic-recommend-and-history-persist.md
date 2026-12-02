@@ -2,7 +2,7 @@
 task_id: T19
 title: 修复 QQ 动态推荐换一批重复与已播历史持久化
 wave: 1
-status: READY
+status: ARCHIVED
 branch: fix/T19-dynamic-recommend-and-history-persist
 ---
 
@@ -44,14 +44,19 @@ branch: fix/T19-dynamic-recommend-and-history-persist
 <!-- HANDOVER-START -->
 ```json
 {
-  "status": "PENDING",
-  "mve_passed": false,
-  "delivered_files": [],
-  "public_interface": "",
-  "mve_evidence": "",
+  "status": "READY_FOR_MERGE",
+  "mve_passed": true,
+  "delivered_files": [
+    "src/server/qqmusic/adapter.ts",
+    "src/server/roomManager.ts",
+    "tests/qqmusic.test.ts",
+    "tests/roomManager.test.ts"
+  ],
+  "public_interface": "shuffleTracks(tracks: Track[]): Track[]; QQMusicAdapter.getRecommendTracks(session?); RoomManager(options?: { historyPersistPath?: string | null })",
+  "mve_evidence": "npx.cmd vitest run: 5 test files passed (75 passed / 75 total); npx.cmd tsc --noEmit: exited with code 0",
   "blockers": "",
-  "next_action": "",
-  "context_notes": ""
+  "next_action": "orchestrate.ps1 collect T19",
+  "context_notes": "QQMusicAdapter.getRecommendTracks 已升级为 HotRecommendServer 动态推荐歌单 -> ToplistInfoServer.GetDetail 动态榜单 -> 公开歌单兜底三级策略并做 Fisher-Yates 洗牌；RoomManager 在非测试环境默认持久化已播历史至 .data/room_history.json，测试环境默认不落盘（支持传 historyPersistPath 覆盖）。"
 }
 ```
 <!-- HANDOVER-END -->

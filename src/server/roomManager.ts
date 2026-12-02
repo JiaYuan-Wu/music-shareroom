@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import type {
   ChatMessage,
   PlaybackState,
@@ -38,6 +40,7 @@ export interface RoomManagerOptions {
   resolvePlayUrl?: (track: Track) => string;
   recommendProvider?: RecommendProvider;
   recommendBatchProvider?: RecommendBatchProvider;
+  historyPersistPath?: string | null;
 }
 
 export function normalizeRoomId(roomId?: string): string {
@@ -54,6 +57,8 @@ export class RoomManager {
   private readonly snapshotListeners = new Set<RoomSnapshotListener>();
   private readonly pendingRecommendRooms = new Set<string>();
   private readonly pendingBatchRecommendRooms = new Set<string>();
+  private readonly historyPersistPath: string | null;
+  private readonly persistedHistories = new Map<string, QueueItem[]>();
 
   constructor(options: RoomManagerOptions = {}) {
     this.now = options.now ?? (() => Date.now());
@@ -65,6 +70,80 @@ export class RoomManager {
           : `/api/qq/stream/${encodeURIComponent(track.mid)}`);
     this.recommendProvider = options.recommendProvider ?? null;
     this.recommendBatchProvider = options.recommendBatchProvider ?? null;
+    if (options.historyPersistPath !== undefined) {
+      this.historyPersistPath =
+        typeof options.historyPersistPath === 'string' && options.historyPersistPath.trim().length > 0
+          ? options.historyPersistPath
+          : null;
+    } else {
+      this.historyPersistPath =
+        process.env.NODE_ENV !== 'test'
+          ? path.resolve(process.cwd(), '.data/room_history.json')
+          : null;
+    }
+    this.loadPersistedHistories();
+  }
+
+  private loadPersistedHistories(): void {
+    if (!this.historyPersistPath) {
+      return;
+    }
+    try {
+      if (!fs.existsSync(this.historyPersistPath)) {
+        return;
+      }
+      const raw = fs.readFileSync(this.historyPersistPath, 'utf8');
+      const parsed = JSON.parse(raw) as unknown;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return;
+      }
+      for (const [roomId, items] of Object.entries(parsed as Record<string, unknown>)) {
+        if (!Array.isArray(items)) {
+          continue;
+        }
+        const validItems = items
+          .filter(
+            (item): item is QueueItem =>
+              typeof item === 'object' &&
+              item !== null &&
+              typeof (item as QueueItem).queueId === 'string' &&
+              typeof (item as QueueItem).track === 'object' &&
+              (item as QueueItem).track !== null &&
+              typeof (item as QueueItem).track.mid === 'string'
+          )
+          .slice(0, MAX_HISTORY_ITEMS);
+        if (validItems.length > 0) {
+          this.persistedHistories.set(normalizeRoomId(roomId), validItems);
+        }
+      }
+    } catch {
+      // 文件不存在或损坏时静默忽略
+    }
+  }
+
+  private persistHistories(): void {
+    if (!this.historyPersistPath) {
+      return;
+    }
+    try {
+      const data: Record<string, QueueItem[]> = {};
+      for (const [roomId, items] of this.persistedHistories.entries()) {
+        if (items.length > 0) {
+          data[roomId] = items.slice(0, MAX_HISTORY_ITEMS);
+        }
+      }
+      for (const [roomId, room] of this.rooms.entries()) {
+        if (room.history.length > 0) {
+          data[roomId] = room.history.slice(0, MAX_HISTORY_ITEMS);
+        } else {
+          delete data[roomId];
+        }
+      }
+      fs.mkdirSync(path.dirname(this.historyPersistPath), { recursive: true });
+      fs.writeFileSync(this.historyPersistPath, JSON.stringify(data, null, 2), 'utf8');
+    } catch {
+      // 持久化异常不影响主流程
+    }
   }
 
   setRecommendProvider(provider: RecommendProvider | null): void {
@@ -92,6 +171,7 @@ export class RoomManager {
     const id = normalizeRoomId(roomId);
     let room = this.rooms.get(id);
     if (!room) {
+      const restoredHistory = this.persistedHistories.get(id);
       room = {
         roomId: id,
         playback: {
@@ -103,7 +183,7 @@ export class RoomManager {
         },
         queue: [],
         recommendQueue: [],
-        history: [],
+        history: restoredHistory ? [...restoredHistory] : [],
         playMode: 'sequence',
         autoRecommend: true,
         chatMessages: [],
@@ -271,6 +351,8 @@ export class RoomManager {
     if (room.history.length > MAX_HISTORY_ITEMS) {
       room.history.length = MAX_HISTORY_ITEMS;
     }
+    this.persistedHistories.set(room.roomId, [...room.history]);
+    this.persistHistories();
   }
 
   private triggerAutoRecommend(room: InternalRoom): void {

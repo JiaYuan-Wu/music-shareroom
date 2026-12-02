@@ -164,6 +164,17 @@ function mapSongToTrack(song: Record<string, unknown>): Track | null {
   };
 }
 
+const RECOMMEND_TOPLIST_IDS = [26, 27, 4, 62] as const;
+
+export function shuffleTracks(tracks: Track[]): Track[] {
+  const copy = [...tracks];
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
 export class QQMusicAdapter implements IQQMusicAdapter {
   private readonly http: AxiosInstance;
   private readonly qrSessions = new Map<string, PendingQrSession>();
@@ -818,22 +829,24 @@ export class QQMusicAdapter implements IQQMusicAdapter {
   }
 
   async getRecommendTracks(session?: QQSessionData): Promise<Track[]> {
+    // 策略 1：优先从 QQ 音乐动态推荐歌单随机选取 1~2 个歌单拉取曲目
     try {
       const resp = await this.http.post(
         'https://u.y.qq.com/cgi-bin/musicu.fcg',
         {
           comm: {
             uin: session?.uin ?? '0',
-            format: 'json',
             ct: 24,
             cv: 0,
           },
-          req: {
-            module: 'music.recommend.TrackRecommend',
-            method: 'GetTrackRecommend',
+          recomPlaylist: {
+            module: 'playlist.HotRecommendServer',
+            method: 'get_new_hot_recommend',
             param: {
-              page: 1,
-              num: 20,
+              cmd: 0,
+              page: Math.floor(Math.random() * 5),
+              daily_page: 0,
+              size: 12,
             },
           },
         },
@@ -846,16 +859,74 @@ export class QQMusicAdapter implements IQQMusicAdapter {
         },
       );
 
-      const dataObj = resp.data?.req?.data;
-      const rawList: unknown[] = Array.isArray(dataObj?.tracks)
-        ? dataObj.tracks
-        : Array.isArray(dataObj?.list)
-          ? dataObj.list
-          : Array.isArray(dataObj?.songlist)
-            ? dataObj.songlist
-            : [];
+      const rawGrids: unknown[] = Array.isArray(resp.data?.recomPlaylist?.data?.grids)
+        ? resp.data.recomPlaylist.data.grids
+        : [];
+      const gridIds = rawGrids
+        .map((grid) => {
+          if (typeof grid !== 'object' || grid === null) return '';
+          const id = (grid as Record<string, unknown>).id;
+          return typeof id === 'number' || typeof id === 'string' ? String(id).trim() : '';
+        })
+        .filter((id) => id.length > 0);
 
-      const tracks = rawList
+      if (gridIds.length > 0) {
+        const shuffledIds = [...gridIds];
+        for (let i = shuffledIds.length - 1; i > 0; i -= 1) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [shuffledIds[i], shuffledIds[j]] = [shuffledIds[j], shuffledIds[i]];
+        }
+        const pickCount = shuffledIds.length > 1 && Math.random() < 0.5 ? 2 : 1;
+        const selectedIds = shuffledIds.slice(0, pickCount);
+
+        const collected: Track[] = [];
+        const seenMids = new Set<string>();
+        for (const gridId of selectedIds) {
+          try {
+            const list = await this.getPlaylistTracks(gridId, session);
+            for (const track of list) {
+              if (!seenMids.has(track.mid)) {
+                seenMids.add(track.mid);
+                collected.push(track);
+              }
+            }
+          } catch {
+            // 单个歌单拉取失败时继续尝试另一个选中歌单
+          }
+        }
+        if (collected.length > 0) {
+          return shuffleTracks(collected);
+        }
+      }
+    } catch {
+      // 动态推荐歌单接口异常时走动态榜单补充
+    }
+
+    // 策略 2：动态榜单补充（热歌 26 / 新歌 27 / 流行指数 4 / 飙升 62）
+    try {
+      const topId =
+        RECOMMEND_TOPLIST_IDS[Math.floor(Math.random() * RECOMMEND_TOPLIST_IDS.length)];
+      const resp = await this.http.get('https://u.y.qq.com/cgi-bin/musicu.fcg', {
+        params: {
+          data: JSON.stringify({
+            detail: {
+              module: 'musicToplist.ToplistInfoServer',
+              method: 'GetDetail',
+              param: { topId, offset: 0, num: 50 },
+            },
+            comm: { ct: 24, cv: 0 },
+          }),
+        },
+        headers: {
+          ...QQ_HEADERS,
+          ...(session ? { Cookie: session.cookieString } : {}),
+        },
+      });
+
+      const songInfoList: unknown[] = Array.isArray(resp.data?.detail?.data?.songInfoList)
+        ? resp.data.detail.data.songInfoList
+        : [];
+      const tracks = songInfoList
         .filter(
           (item): item is Record<string, unknown> =>
             typeof item === 'object' && item !== null,
@@ -864,17 +935,18 @@ export class QQMusicAdapter implements IQQMusicAdapter {
         .filter((t): t is Track => t !== null);
 
       if (tracks.length > 0) {
-        return tracks;
+        return shuffleTracks(tracks);
       }
     } catch {
-      // 主推荐接口异常时走公开歌单兜底
+      // 动态榜单异常时走最后公开歌单兜底
     }
 
+    // 策略 3：最后兜底公开歌单
     for (const fallbackDisstid of ['3778678', '2646688496']) {
       try {
         const tracks = await this.getPlaylistTracks(fallbackDisstid, session);
         if (tracks.length > 0) {
-          return tracks;
+          return shuffleTracks(tracks);
         }
       } catch {
         // 继续尝试下一个公开兜底歌单

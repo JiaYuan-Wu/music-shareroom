@@ -842,24 +842,27 @@ describe('QQ Music T12 (SessionPersist / Quality / Recommend)', () => {
       artist: expect.any(String),
     });
 
-    // 上游推荐主接口失败时，走公开歌单兜底
+    // 上游推荐主接口与动态榜单均失败时，走公开歌单兜底
     const mockPost = vi.fn().mockRejectedValue(new Error('recommend down'));
-    const mockGet = vi.fn().mockResolvedValueOnce({
-      data: {
-        cdlist: [
-          {
-            songlist: [
-              {
-                mid: '001122',
-                name: '兜底热歌',
-                singer: [{ name: '测试歌手' }],
-                interval: 210,
-              },
-            ],
-          },
-        ],
-      },
-    });
+    const mockGet = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('toplist down'))
+      .mockResolvedValueOnce({
+        data: {
+          cdlist: [
+            {
+              songlist: [
+                {
+                  mid: '001122',
+                  name: '兜底热歌',
+                  singer: [{ name: '测试歌手' }],
+                  interval: 210,
+                },
+              ],
+            },
+          ],
+        },
+      });
     const realAdapter = new QQMusicAdapter({
       post: mockPost,
       get: mockGet,
@@ -879,6 +882,114 @@ describe('QQ Music T12 (SessionPersist / Quality / Recommend)', () => {
       code: 'ERR_UPSTREAM_FAILED',
       statusCode: 502,
     });
+  });
+
+  it('T19 TC-01: getRecommendTracks 优先调用 HotRecommendServer 返回 grids 并拉取对应歌单曲目', async () => {
+    const mockPost = vi.fn().mockResolvedValueOnce({
+      data: {
+        recomPlaylist: {
+          data: {
+            grids: [{ id: 9001 }],
+          },
+        },
+      },
+    });
+    const mockGet = vi.fn().mockResolvedValueOnce({
+      data: {
+        cdlist: [
+          {
+            songlist: [
+              {
+                mid: '00rec01',
+                name: '动态推荐曲目',
+                singer: [{ name: '推荐歌手' }],
+                interval: 230,
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+    const adapter = new QQMusicAdapter({
+      post: mockPost,
+      get: mockGet,
+    } as unknown as AxiosInstance);
+
+    const tracks = await adapter.getRecommendTracks();
+    expect(tracks).toHaveLength(1);
+    expect(tracks[0]).toMatchObject({
+      mid: '00rec01',
+      title: '动态推荐曲目',
+      artist: '推荐歌手',
+      source: 'qq',
+    });
+    expect(mockPost).toHaveBeenCalledWith(
+      'https://u.y.qq.com/cgi-bin/musicu.fcg',
+      expect.objectContaining({
+        recomPlaylist: expect.objectContaining({
+          module: 'playlist.HotRecommendServer',
+          method: 'get_new_hot_recommend',
+        }),
+      }),
+      expect.any(Object),
+    );
+    expect(mockGet).toHaveBeenCalledWith(
+      'https://c.y.qq.com/qzone/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg',
+      expect.objectContaining({
+        params: expect.objectContaining({ disstid: '9001' }),
+      }),
+    );
+  });
+
+  it('T19 TC-02: HotRecommendServer 返回空时回落 ToplistInfoServer.GetDetail 动态榜单', async () => {
+    const mockPost = vi.fn().mockResolvedValueOnce({
+      data: {
+        recomPlaylist: {
+          data: {
+            grids: [],
+          },
+        },
+      },
+    });
+    const mockGet = vi.fn().mockResolvedValueOnce({
+      data: {
+        detail: {
+          data: {
+            songInfoList: [
+              {
+                mid: '00top01',
+                name: '榜单热歌',
+                singer: [{ name: '榜单歌手' }],
+                interval: 245,
+              },
+            ],
+          },
+        },
+      },
+    });
+
+    const adapter = new QQMusicAdapter({
+      post: mockPost,
+      get: mockGet,
+    } as unknown as AxiosInstance);
+
+    const tracks = await adapter.getRecommendTracks();
+    expect(tracks).toHaveLength(1);
+    expect(tracks[0]).toMatchObject({
+      mid: '00top01',
+      title: '榜单热歌',
+      artist: '榜单歌手',
+      source: 'qq',
+    });
+    expect(mockGet).toHaveBeenCalledWith(
+      'https://u.y.qq.com/cgi-bin/musicu.fcg',
+      expect.objectContaining({
+        params: {
+          data: expect.stringContaining('musicToplist.ToplistInfoServer'),
+        },
+      }),
+    );
   });
 
   it('TC-01 & TC-03: GET /api/qq/lyric/:mid 返回标准 LRC，上游异常时优雅降级返回空字符串', async () => {
