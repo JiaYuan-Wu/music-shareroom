@@ -1,8 +1,8 @@
----
+﻿---
 task_id: T17
 title: 批量推荐续播集成与四期端到端测试
 wave: 3
-status: WAITING
+status: READY
 branch: feat/T17-recommend-e2e
 ---
 
@@ -56,3 +56,4 @@ branch: feat/T17-recommend-e2e
 }
 ```
 <!-- HANDOVER-END -->
+

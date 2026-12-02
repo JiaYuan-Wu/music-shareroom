@@ -6,7 +6,7 @@ import {
   shouldSeekCorrection,
 } from '../src/client/hooks/useRoomSync';
 import { AUDIO_EFFECT_PRESETS } from '../src/client/hooks/useAudioEffects';
-import { buildStreamUrl } from '../src/client/components/PlayerBar';
+import { buildStreamUrl, clampVolume } from '../src/client/components/PlayerBar';
 
 function makeQueueItem(durationSec: number): QueueItem {
   return {
@@ -229,5 +229,24 @@ describe('AUDIO_EFFECT_PRESETS', () => {
       expect(Number.isFinite(preset.midGainDb)).toBe(true);
       expect(Number.isFinite(preset.highGainDb)).toBe(true);
     }
+  });
+});
+
+describe('clampVolume', () => {
+  it('TC-01: preserves valid volume values within [0, 1]', () => {
+    expect(clampVolume(0)).toBe(0);
+    expect(clampVolume(0.25)).toBe(0.25);
+    expect(clampVolume(0.5)).toBe(0.5);
+    expect(clampVolume(1)).toBe(1);
+  });
+
+  it('TC-02: clamps out-of-range values and falls back to 1 on NaN/Infinity', () => {
+    expect(clampVolume(-0.5)).toBe(0);
+    expect(clampVolume(-10)).toBe(0);
+    expect(clampVolume(1.5)).toBe(1);
+    expect(clampVolume(100)).toBe(1);
+    expect(clampVolume(Number.NaN)).toBe(1);
+    expect(clampVolume(Number.POSITIVE_INFINITY)).toBe(1);
+    expect(clampVolume(Number.NEGATIVE_INFINITY)).toBe(1);
   });
 });

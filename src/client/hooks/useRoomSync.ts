@@ -111,6 +111,7 @@ export interface UseRoomSyncResult {
   roomId: string;
   playback: PlaybackState;
   queue: QueueItem[];
+  recommendQueue: QueueItem[];
   history: QueueItem[];
   playMode: PlayMode;
   autoRecommend: boolean;
@@ -131,11 +132,15 @@ export interface UseRoomSyncResult {
   setPlayMode: (mode: PlayMode) => void;
   setAutoRecommend: (enabled: boolean) => void;
   requeueHistory: (queueId: string, playNext?: boolean) => void;
+  playRecommendItem: (queueId: string) => void;
+  removeRecommendItem: (queueId: string) => void;
+  refreshRecommend: () => void;
 }
 
 export function useRoomSync({ roomId, nickname }: UseRoomSyncOptions): UseRoomSyncResult {
   const [playback, setPlayback] = useState<PlaybackState>(DEFAULT_IDLE_PLAYBACK);
   const [queue, setQueue] = useState<QueueItem[]>([]);
+  const [recommendQueue, setRecommendQueue] = useState<QueueItem[]>([]);
   const [history, setHistory] = useState<QueueItem[]>([]);
   const [playMode, setPlayModeState] = useState<PlayMode>('sequence');
   const [autoRecommend, setAutoRecommendState] = useState<boolean>(false);
@@ -228,6 +233,7 @@ export function useRoomSync({ roomId, nickname }: UseRoomSyncOptions): UseRoomSy
             const snap = msg.payload;
             setPlayback(snap.playback);
             setQueue(snap.queue);
+            setRecommendQueue(Array.isArray(snap.recommendQueue) ? snap.recommendQueue : []);
             setHistory(Array.isArray(snap.history) ? snap.history : []);
             setPlayModeState(snap.playMode === 'single_loop' ? 'single_loop' : 'sequence');
             setAutoRecommendState(Boolean(snap.autoRecommend));
@@ -381,10 +387,29 @@ export function useRoomSync({ roomId, nickname }: UseRoomSyncOptions): UseRoomSy
     [sendMessage],
   );
 
+  const playRecommendItem = useCallback(
+    (queueId: string) => {
+      sendMessage({ type: 'PLAY_RECOMMEND_ITEM', payload: { queueId } });
+    },
+    [sendMessage],
+  );
+
+  const removeRecommendItem = useCallback(
+    (queueId: string) => {
+      sendMessage({ type: 'REMOVE_RECOMMEND_ITEM', payload: { queueId } });
+    },
+    [sendMessage],
+  );
+
+  const refreshRecommend = useCallback(() => {
+    sendMessage({ type: 'REFRESH_RECOMMEND' });
+  }, [sendMessage]);
+
   return {
     roomId,
     playback,
     queue,
+    recommendQueue,
     history,
     playMode,
     autoRecommend,
@@ -405,5 +430,8 @@ export function useRoomSync({ roomId, nickname }: UseRoomSyncOptions): UseRoomSy
     setPlayMode,
     setAutoRecommend,
     requeueHistory,
+    playRecommendItem,
+    removeRecommendItem,
+    refreshRecommend,
   };
 }

@@ -11,6 +11,7 @@ import {
   Sliders,
   Sparkles,
   Volume2,
+  VolumeX,
   Wifi,
   WifiOff,
 } from 'lucide-react';
@@ -51,6 +52,37 @@ export interface PlayerBarProps {
   onChangeAutoRecommend?: (enabled: boolean) => void;
   onChangeQuality?: (quality: AudioQuality) => void;
   onChangeEffect?: (effect: AudioEffectPreset) => void;
+}
+
+const VOLUME_STORAGE_KEY = 'shareroom_volume';
+const MUTED_STORAGE_KEY = 'shareroom_muted';
+
+/**
+ * Clamps an audio volume value into [0, 1], falling back to 1 for non-finite inputs.
+ */
+export function clampVolume(value: number): number {
+  if (!Number.isFinite(value)) return 1;
+  return Math.min(1, Math.max(0, value));
+}
+
+function getInitialVolume(): number {
+  try {
+    const saved = window.localStorage.getItem(VOLUME_STORAGE_KEY);
+    if (saved !== null && saved.trim() !== '') {
+      return clampVolume(Number(saved));
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return 1;
+}
+
+function getInitialMuted(): boolean {
+  try {
+    return window.localStorage.getItem(MUTED_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
 }
 
 export function buildStreamUrl(
@@ -113,8 +145,25 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [dragSec, setDragSec] = useState<number>(0);
   const [autoplayBlocked, setAutoplayBlocked] = useState<boolean>(false);
+  const [volume, setVolume] = useState<number>(getInitialVolume);
+  const [muted, setMuted] = useState<boolean>(getInitialMuted);
 
   useAudioEffects(audioRef, audioEffect);
+
+  // Sync volume & mute state to <audio> and persist to localStorage
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (audio) {
+      audio.volume = clampVolume(volume);
+      audio.muted = muted;
+    }
+    try {
+      window.localStorage.setItem(VOLUME_STORAGE_KEY, String(clampVolume(volume)));
+      window.localStorage.setItem(MUTED_STORAGE_KEY, String(muted));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [volume, muted]);
 
   const currentItem = playback.currentItem;
   const track = currentItem?.track ?? null;
@@ -503,6 +552,44 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
               </div>
 
               <div className="flex items-center gap-1.5">
+                {/* Volume Control */}
+                <div className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-800/80 px-2 py-0.5 text-slate-300">
+                  <button
+                    type="button"
+                    onClick={() => setMuted((prev) => !prev)}
+                    aria-label={muted || volume === 0 ? '取消静音' : '静音'}
+                    title={muted || volume === 0 ? '取消静音' : '静音'}
+                    className="text-slate-300 transition hover:text-emerald-300"
+                  >
+                    {muted || volume === 0 ? (
+                      <VolumeX className="h-3.5 w-3.5 text-rose-400" />
+                    ) : (
+                      <Volume2 className="h-3.5 w-3.5 text-emerald-400" />
+                    )}
+                  </button>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    aria-label="音量控制"
+                    value={muted ? 0 : volume}
+                    onChange={(e) => {
+                      const nextVol = clampVolume(Number(e.target.value));
+                      setVolume(nextVol);
+                      if (nextVol > 0 && muted) {
+                        setMuted(false);
+                      } else if (nextVol === 0) {
+                        setMuted(true);
+                      }
+                    }}
+                    className="h-1 w-16 cursor-pointer appearance-none rounded-lg bg-slate-700 accent-emerald-500 sm:w-20"
+                  />
+                  <span className="w-7 text-right font-mono text-[10px] text-slate-400">
+                    {muted ? 0 : Math.round(volume * 100)}%
+                  </span>
+                </div>
+
                 {onChangeQuality && (
                   <label className="inline-flex items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-800/80 px-1.5 py-0.5 text-slate-300">
                     <span className="text-slate-400">音质</span>

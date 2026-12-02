@@ -158,6 +158,7 @@ export default function App() {
   const {
     playback,
     queue,
+    recommendQueue,
     history,
     playMode,
     autoRecommend,
@@ -178,6 +179,9 @@ export default function App() {
     setPlayMode,
     setAutoRecommend,
     requeueHistory,
+    playRecommendItem,
+    removeRecommendItem,
+    refreshRecommend,
   } = useRoomSync({ roomId, nickname });
 
   // Handle browser back/forward navigation
@@ -689,12 +693,17 @@ export default function App() {
           <div className="flex flex-col gap-4 lg:col-span-5">
             <QueuePanel
               queue={queue}
+              recommendQueue={recommendQueue}
               history={history}
               currentItem={playback.currentItem}
+              autoRecommend={autoRecommend}
               onRemove={removeQueueItem}
               onNext={next}
               onRequeueHistory={requeueHistory}
               onAddToPlaylist={handleRequestAddToPlaylist}
+              onPlayRecommendItem={playRecommendItem}
+              onRemoveRecommendItem={removeRecommendItem}
+              onRefreshRecommend={refreshRecommend}
             />
             <ChatPanel
               messages={chatMessages}
@@ -722,12 +731,17 @@ export default function App() {
           {mobileTab === 'queue' ? (
             <QueuePanel
               queue={queue}
+              recommendQueue={recommendQueue}
               history={history}
               currentItem={playback.currentItem}
+              autoRecommend={autoRecommend}
               onRemove={removeQueueItem}
               onNext={next}
               onRequeueHistory={requeueHistory}
               onAddToPlaylist={handleRequestAddToPlaylist}
+              onPlayRecommendItem={playRecommendItem}
+              onRemoveRecommendItem={removeRecommendItem}
+              onRefreshRecommend={refreshRecommend}
             />
           ) : mobileTab === 'chat' ? (
             <ChatPanel

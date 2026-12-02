@@ -1,8 +1,8 @@
-﻿---
+---
 task_id: T16
 title: 前端推荐续播列表展示与音量控制拖拽条
 wave: 2
-status: READY
+status: ARCHIVED
 branch: feat/T16-recommend-list-and-volume-ui
 ---
 
@@ -47,14 +47,20 @@ branch: feat/T16-recommend-list-and-volume-ui
 <!-- HANDOVER-START -->
 ```json
 {
-  "status": "PENDING",
-  "mve_passed": false,
-  "delivered_files": [],
-  "public_interface": "",
-  "mve_evidence": "",
+  "status": "READY_FOR_MERGE",
+  "mve_passed": true,
+  "delivered_files": [
+    "src/client/hooks/useRoomSync.ts",
+    "src/client/components/QueuePanel.tsx",
+    "src/client/components/PlayerBar.tsx",
+    "src/client/App.tsx",
+    "tests/clientSync.test.ts"
+  ],
+  "public_interface": "useRoomSync 导出 recommendQueue/playRecommendItem/removeRecommendItem/refreshRecommend；QueuePanel 展示待播队列与推荐续播列表（换一批/立即播放/移除）；PlayerBar 导出 clampVolume 并提供音量拖拽条、静音按钮与 localStorage 持久化（shareroom_volume, shareroom_muted）",
+  "mve_evidence": "npx.cmd vitest run tests/clientSync.test.ts (11/11 passed) && npm.cmd run build:client (vite build succeeded) && npx.cmd tsc --noEmit (exit 0)",
   "blockers": "",
-  "next_action": "",
-  "context_notes": ""
+  "next_action": "主会话执行 orchestrate.ps1 collect T16 校验并合回 main",
+  "context_notes": "PlayerBar 音量控制同步到 audio.volume 与 audio.muted，并在拖至 0 时自动静音、从静音拖大时自动取消静音"
 }
 ```
 <!-- HANDOVER-END -->

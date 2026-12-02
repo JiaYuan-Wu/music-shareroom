@@ -2,6 +2,12 @@
 
 > 按时间倒序记录。每次有效开发、排障或 `collect` 归档收尾时追加一条，确保任何新打开的 Agent 都能快速回溯脉络。
 
+## 2026-12-02 09:46 | Agent: Sub-Agent (T16) | 归档 前端推荐续播列表展示与音量控制拖拽条
+- **改动摘要**：交付文件 `src/client/hooks/useRoomSync.ts, src/client/components/QueuePanel.tsx, src/client/components/PlayerBar.tsx, src/client/App.tsx, tests/clientSync.test.ts`；对外接口：useRoomSync 导出 recommendQueue/playRecommendItem/removeRecommendItem/refreshRecommend；QueuePanel 展示待播队列与推荐续播列表（换一批/立即播放/移除）；PlayerBar 导出 clampVolume 并提供音量拖拽条、静音按钮与 localStorage 持久化（shareroom_volume, shareroom_muted）
+- **交接与坑点备注**：PlayerBar 音量控制同步到 audio.volume 与 audio.muted，并在拖至 0 时自动静音、从静音拖大时自动取消静音
+- **验证结果**：门禁 3 白名单与门禁 4 erify_cmd 实测通过，已 Squash 合并至 `main`。
+- **遗留 / 下一步**：主会话执行 orchestrate.ps1 collect T16 校验并合回 main
+
 ## 2026-12-02 09:43 | Agent: Sub-Agent (T15) | 归档 后端 20 首推荐续播队列与点歌优先调度
 - **改动摘要**：交付文件 `src/shared/types.ts, src/server/roomManager.ts, src/server/wsHub.ts, tests/roomManager.test.ts`；对外接口：RECOMMEND_QUEUE_TARGET=20; RoomManager.setRecommendBatchProvider / ensureRecommendQueue / playRecommendItem / removeRecommendItem / refreshRecommendQueue; WsClientMessage PLAY_RECOMMEND_ITEM / REMOVE_RECOMMEND_ITEM / REFRESH_RECOMMEND; RoomSnapshot.recommendQueue; QueueItem.isRecommended
 - **交接与坑点备注**：RoomManager 保留了 setRecommendProvider 与 triggerAutoRecommend 以向后兼容既有单曲推荐测试，同时新增独立的 recommendBatchProvider 与 pendingBatchRecommendRooms 并发锁维护 20 首 recommendQueue。
