@@ -1,5 +1,17 @@
 # SESSION_LOG — 跨 Agent 开发与交接流水账
 
+## 2026-12-02 14:26 | 主会话 | 首次公网部署（WorkBuddy 发布应用）
+- **改动摘要**：以 `http-service` 方式把项目发布到公网，分享链接 `https://music-shareroom.app.workbuddy.host/?sharecode=J2USJRIN4R`；沙箱内 `installCmd = npm install --include=dev`，`startCmd = mkdir -p dist/client && cp -r webassets/. dist/client/ && npm start`。
+- **交接与坑点备注**：发布工具上传源码时排除 `dist/`、`node_modules/`、`.git/`，所以前端产物必须在部署前本地 `npm run build:client` 后复制到 `webassets/` 随源码上传；`webassets/` 是部署专用的临时目录，用完即删，不纳入 Git。客户端 WS 地址取自 `window.location.host`，公网 https 自动走 `wss`，无需改代码。
+- **验证结果**：公网首页 200（首个请求由分享码换 `__wb_rsc` Cookie，二次请求返回真实页面）、`/api/health` 200、`/assets/*.js` 200、`/ws` 握手 `101 Switching Protocols` 通过。
+- **遗留 / 下一步**：公网实例的 `.data/` 为上传时的本地快照，QQ 音乐登录态会随沙箱重建丢失，需重新扫码；沙箱内房间状态与本地开发状态互不同步。
+
+## 2026-12-02 14:25 | 主会话 | 派发 T29 歌单组客户端改造
+- **改动摘要**：T28 已完成 collect，84/84 测试与前端构建、TypeScript 门禁通过；主分支已自动解锁并派发 T29 至 `F:\\antigravity-workspace\\music-shareroom-wt-T29`。
+- **交接与坑点备注**：T28 移除了服务端 `ENQUEUE_BATCH`；T29 需要立即将旧客户端批量入队调用替换为 `ENQUEUE_PLAYLIST_GROUP`，完成前旧版整单播放不可用。
+- **验证结果**：T28 collect 六道门禁通过，分支已归档。
+- **遗留 / 下一步**：完成 T29 客户端界面、自动化测试与浏览器 MVE 后提交并 collect。
+
 ## 2026-12-02 14:22 | Agent: Sub-Agent (T28) | 归档 实现房间级歌单分组队列与断点续播
 - **改动摘要**：交付文件 `src/shared/types.ts, src/server/roomManager.ts, src/server/wsHub.ts, tests/roomManager.test.ts, docs/tasks/T28-playlist-group-server.md`；对外接口：新增 PlaylistQueueItem、RoomSnapshot.playlistQueue/activePlaylistQueueId、ENQUEUE_PLAYLIST_GROUP/REMOVE_PLAYLIST_GROUP、RoomManager.enqueuePlaylistGroup()/removePlaylistGroup()；移除服务端 ENQUEUE_BATCH/enqueueBatch。
 - **交接与坑点备注**：T28 按要求移除了服务端旧批量入队协议；现有客户端要等 T29 更新后才能发送新歌单组协议。未新增依赖，未修改 .data/ 或 context/。
