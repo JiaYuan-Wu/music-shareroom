@@ -17,6 +17,30 @@ export interface QueueItem {
   isRecommended?: boolean;
 }
 
+export type PlaylistSource = 'qq' | 'netease';
+export type PlaylistPlaybackMode = 'sequence' | 'shuffle';
+
+export interface PlaylistQueueItem {
+  playlistQueueId: string;
+  playlistId: string;
+  playlistTitle: string;
+  playlistSource: PlaylistSource;
+  coverUrl?: string;
+  tracks: Track[];
+  playbackMode: PlaylistPlaybackMode;
+  playbackOrder: number[];
+  nextTrackIndex: number;
+  addedBy: string;
+  addedAt: number;
+}
+
+export interface PlaylistDescriptor {
+  playlistId: string;
+  playlistTitle: string;
+  playlistSource: PlaylistSource;
+  coverUrl?: string;
+}
+
 export interface PlaybackState {
   status: 'playing' | 'paused' | 'idle';
   currentItem: QueueItem | null;
@@ -47,6 +71,8 @@ export interface RoomSnapshot {
   roomId: string;               // 默认主房间为 "main"
   playback: PlaybackState;
   queue: QueueItem[];
+  playlistQueue: PlaylistQueueItem[];
+  activePlaylistQueueId: string | null;
   recommendQueue: QueueItem[];
   history: QueueItem[];
   playMode: PlayMode;
@@ -106,7 +132,11 @@ export type WsServerMessage =
 export type WsClientMessage =
   | { type: 'PING'; payload: { clientTime: number } }
   | { type: 'ENQUEUE'; payload: { track: Track; playNext?: boolean } }
-  | { type: 'ENQUEUE_BATCH'; payload: { tracks: Track[]; shuffle?: boolean; replaceQueue?: boolean } }
+  | {
+      type: 'ENQUEUE_PLAYLIST_GROUP';
+      payload: PlaylistDescriptor & { tracks: Track[]; playbackMode: PlaylistPlaybackMode };
+    }
+  | { type: 'REMOVE_PLAYLIST_GROUP'; payload: { playlistQueueId: string } }
   | { type: 'PLAY' }
   | { type: 'PAUSE' }
   | { type: 'SEEK'; payload: { positionSec: number } }
@@ -119,4 +149,7 @@ export type WsClientMessage =
   | { type: 'REQUEUE_HISTORY'; payload: { queueId: string; playNext?: boolean } }
   | { type: 'PLAY_RECOMMEND_ITEM'; payload: { queueId: string } }
   | { type: 'REMOVE_RECOMMEND_ITEM'; payload: { queueId: string } }
-  | { type: 'REFRESH_RECOMMEND' };
+  | { type: 'REFRESH_RECOMMEND' }
+  // The server validates unknown JSON message types at runtime. This open shape
+  // keeps older clients type-checkable while their messages are rejected as unknown.
+  | { type: string; [key: string]: unknown };

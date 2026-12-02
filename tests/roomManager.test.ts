@@ -680,7 +680,7 @@ describe('T01 Core Room Sync Engine', () => {
     });
   });
 
-  describe('T23 Playlist Batch Play (enqueueBatch & ENQUEUE_BATCH)', () => {
+  describe('T28 Playlist Group Queue', () => {
     const sampleTrackC: Track = {
       mid: '003ghi',
       id: 103,
@@ -701,96 +701,222 @@ describe('T01 Core Room Sync Engine', () => {
       source: 'netease',
     };
 
-    it('TC-01: supports sequential append, shuffle preserving all tracks, and replaceQueue clearing old queue & logging history', () => {
-      let currentTime = 3_000_000;
-      const manager = new RoomManager({ now: () => currentTime });
+    const playlist = {
+      playlistId: 'playlist-1',
+      playlistTitle: '我的歌单',
+      playlistSource: 'qq' as const,
+      coverUrl: 'https://example.test/cover.jpg',
+    };
 
-      // 1. Idle room: first track starts playing immediately, rest go to queue in order
-      const snap1 = manager.enqueueBatch('main', [sampleTrackA, sampleTrackB, sampleTrackC], 'Alice');
-      expect(snap1.playback.status).toBe('playing');
-      expect(snap1.playback.currentItem?.track.mid).toBe('001abc');
-      expect(snap1.playback.positionSec).toBe(0);
-      expect(snap1.queue.map((q) => q.track.mid)).toEqual(['002def', '003ghi']);
+    it('TC-01: keeps a 500-track playlist in one shared group and persists original view order', () => {
+      const manager = new RoomManager();
+      const tracks = Array.from({ length: 500 }, (_unused, index) => ({
+        ...sampleTrackA,
+        mid: `large-${index}`,
+        title: `歌曲 ${index}`,
+      }));
 
-      // 2. Playing room with replaceQueue: false -> appends to queue in order
-      currentTime += 5_000;
-      const snap2 = manager.enqueueBatch('main', [sampleTrackD], 'Bob');
-      expect(snap2.playback.currentItem?.track.mid).toBe('001abc');
-      expect(snap2.queue.map((q) => q.track.mid)).toEqual(['002def', '003ghi', '004jkl']);
+      const snapshot = manager.enqueuePlaylistGroup('main', playlist, tracks, 'Alice', 'sequence');
+      expect(snapshot.playback.currentItem?.track.mid).toBe('large-0');
+      expect(snapshot.queue).toEqual([]);
+      expect(snapshot.playlistQueue).toHaveLength(1);
+      expect(snapshot.playlistQueue[0].tracks).toHaveLength(500);
+      expect(snapshot.playlistQueue[0].tracks.map((track) => track.mid)).toEqual(
+        tracks.map((track) => track.mid)
+      );
+      expect(snapshot.playlistQueue[0].playbackOrder).toEqual(
+        Array.from({ length: 500 }, (_unused, index) => index)
+      );
+      expect(snapshot.playlistQueue[0].nextTrackIndex).toBe(1);
+      expect(snapshot.activePlaylistQueueId).toBe(snapshot.playlistQueue[0].playlistQueueId);
 
-      // 3. shuffle: true preserves all tracks without mutating input array
-      const inputTracks = [sampleTrackA, sampleTrackB, sampleTrackC, sampleTrackD];
-      const inputCopy = [...inputTracks];
-      const snap3 = manager.enqueueBatch('shuffle-room', inputTracks, 'Charlie', { shuffle: true });
-      expect(inputTracks).toEqual(inputCopy);
-      const allMids = [
-        snap3.playback.currentItem?.track.mid,
-        ...snap3.queue.map((q) => q.track.mid),
-      ].sort();
-      expect(allMids).toEqual(['001abc', '002def', '003ghi', '004jkl']);
-
-      // 4. replaceQueue: true clears old queue, pushes previous currentItem to history, plays first of new batch
-      const snap4 = manager.enqueueBatch('main', [sampleTrackD, sampleTrackC], 'Dana', {
-        replaceQueue: true,
-      });
-      expect(snap4.playback.status).toBe('playing');
-      expect(snap4.playback.currentItem?.track.mid).toBe('004jkl');
-      expect(snap4.playback.positionSec).toBe(0);
-      expect(snap4.queue.map((q) => q.track.mid)).toEqual(['003ghi']);
-      expect(snap4.history.map((h) => h.track.mid)).toEqual(['001abc']);
+      const shuffleSnapshot = manager.enqueuePlaylistGroup(
+        'shuffle-room',
+        playlist,
+        tracks.slice(0, 30),
+        'Bob',
+        'shuffle'
+      );
+      const shuffled = shuffleSnapshot.playlistQueue[0];
+      expect(shuffled.playbackMode).toBe('shuffle');
+      expect([...shuffled.playbackOrder].sort((a, b) => a - b)).toEqual(
+        Array.from({ length: 30 }, (_unused, index) => index)
+      );
+      expect(shuffled.tracks.map((track) => track.mid)).toEqual(
+        tracks.slice(0, 30).map((track) => track.mid)
+      );
     });
 
-    it('TC-02: safely handles empty tracks array and returns ERR_INVALID_PAYLOAD for invalid WS ENQUEUE_BATCH', async () => {
+    it('TC-02: prioritizes all single tracks, resumes the active group, then plays FIFO groups before recommendations', async () => {
       const manager = new RoomManager();
-      manager.enqueue('main', sampleTrackA, 'Alice');
-      const before = manager.getSnapshot('main');
-      const afterEmpty = manager.enqueueBatch('main', [], 'Bob', { replaceQueue: true });
-      expect(afterEmpty.playback.currentItem?.track.mid).toBe(before.playback.currentItem?.track.mid);
-      expect(afterEmpty.queue).toEqual(before.queue);
+      manager.setRecommendBatchProvider(async () => [sampleTrackD]);
+      await manager.ensureRecommendQueue('main');
+      const group1 = manager.enqueuePlaylistGroup(
+        'main',
+        playlist,
+        [sampleTrackA, sampleTrackB],
+        'Alice',
+        'sequence'
+      );
+      const activeId = group1.activePlaylistQueueId!;
+      const firstQueueId = group1.playback.currentItem!.queueId;
+      manager.enqueuePlaylistGroup(
+        'main',
+        { ...playlist, playlistId: 'playlist-2', playlistTitle: '第二张' },
+        [sampleTrackC],
+        'Bob',
+        'sequence'
+      );
 
-      // WS integration test
+      manager.enqueue('main', sampleTrackD, 'Charlie');
+      const firstSingle = manager.getSnapshot('main').queue[0];
+      const afterFirstEnd = manager.trackEnded('main', firstQueueId).snapshot;
+      expect(afterFirstEnd.playback.currentItem?.queueId).toBe(firstSingle.queueId);
+      expect(afterFirstEnd.activePlaylistQueueId).toBe(activeId);
+      expect(afterFirstEnd.playlistQueue[0].nextTrackIndex).toBe(1);
+
+      manager.enqueue('main', sampleTrackD, 'Dana');
+      const secondSingle = manager.getSnapshot('main').queue[0];
+      const afterSingleEnd = manager.trackEnded('main', firstSingle.queueId).snapshot;
+      expect(afterSingleEnd.playback.currentItem?.queueId).toBe(secondSingle.queueId);
+      const resumedGroup = manager.trackEnded('main', secondSingle.queueId).snapshot;
+      expect(resumedGroup.playback.currentItem?.track.mid).toBe(sampleTrackB.mid);
+      expect(resumedGroup.activePlaylistQueueId).toBe(activeId);
+      expect(resumedGroup.playlistQueue[0].nextTrackIndex).toBe(2);
+
+      const nextGroup = manager.trackEnded('main', resumedGroup.playback.currentItem!.queueId).snapshot;
+      expect(nextGroup.playback.currentItem?.track.mid).toBe(sampleTrackC.mid);
+      expect(nextGroup.playlistQueue).toHaveLength(1);
+      expect(nextGroup.activePlaylistQueueId).toBe(nextGroup.playlistQueue[0].playlistQueueId);
+
+      const firstRecommendation = nextGroup.recommendQueue[0];
+      const recommendation = manager
+        .trackEnded('main', nextGroup.playback.currentItem!.queueId)
+        .snapshot;
+      expect(recommendation.playback.currentItem?.queueId).toBe(firstRecommendation.queueId);
+      expect(recommendation.playlistQueue).toEqual([]);
+      expect(recommendation.history.map((item) => item.track.mid)).toEqual([
+        sampleTrackC.mid,
+        sampleTrackB.mid,
+        sampleTrackD.mid,
+        sampleTrackD.mid,
+        sampleTrackA.mid,
+      ]);
+    });
+
+    it('TC-03: persists playlist order/cursor and paused playback, removes completed groups, and does not interrupt a removed active track', () => {
+      const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'room-playlist-state-'));
+      const stateFile = path.join(tempDir, 'room_state.json');
+      try {
+        const manager1 = new RoomManager({ statePersistPath: stateFile });
+        const initial = manager1.enqueuePlaylistGroup(
+          'main',
+          playlist,
+          [sampleTrackA, sampleTrackB, sampleTrackC],
+          'Alice',
+          'shuffle'
+        );
+        const group = initial.playlistQueue[0];
+        const nextTrackAfterRestart = group.tracks[group.playbackOrder[1]].mid;
+        manager1.enqueue('main', sampleTrackD, 'Bob');
+        const single = manager1.next('main').playback.currentItem!;
+
+        const manager2 = new RoomManager({ statePersistPath: stateFile });
+        const restored = manager2.getSnapshot('main');
+        expect(restored.playback.status).toBe('paused');
+        expect(restored.playback.currentItem?.track.mid).toBe(single.track.mid);
+        expect(restored.activePlaylistQueueId).toBe(group.playlistQueueId);
+        expect(restored.playlistQueue[0].playbackOrder).toEqual(group.playbackOrder);
+        expect(restored.playlistQueue[0].nextTrackIndex).toBe(1);
+
+        const resumed = manager2.trackEnded('main', single.queueId).snapshot;
+        expect(resumed.playback.currentItem?.track.mid).toBe(nextTrackAfterRestart);
+        expect(resumed.playlistQueue[0].nextTrackIndex).toBe(2);
+
+        const manager3 = new RoomManager();
+        manager3.setAutoRecommend('main', false);
+        const removedActive = manager3.enqueuePlaylistGroup(
+          'main',
+          playlist,
+          [sampleTrackA, sampleTrackB],
+          'Alice',
+          'sequence'
+        );
+        const playingItem = removedActive.playback.currentItem;
+        const afterRemove = manager3.removePlaylistGroup(
+          'main',
+          removedActive.activePlaylistQueueId!
+        );
+        expect(afterRemove.playback.currentItem).toEqual(playingItem);
+        expect(afterRemove.playlistQueue).toEqual([]);
+        expect(afterRemove.activePlaylistQueueId).toBeNull();
+        const ended = manager3.trackEnded('main', playingItem!.queueId).snapshot;
+        expect(ended.history[0].queueId).toBe(playingItem!.queueId);
+        expect(ended.playback.status).toBe('idle');
+      } finally {
+        fs.rmSync(tempDir, { recursive: true, force: true });
+      }
+    });
+
+    it('TC-04: rejects empty, malformed, and oversized groups over WS without mutating room state', async () => {
       const { app, roomManager } = createApp();
       const server = http.createServer(app);
       attachWsHub(server, roomManager);
       await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
       serversToClose.push(server);
       const addr = server.address();
-      if (!addr || typeof addr === 'string') {
-        throw new Error('Unexpected server address');
+      if (!addr || typeof addr === 'string') throw new Error('Unexpected address');
+
+      const ws = new WebSocket(`ws://127.0.0.1:${addr.port}/ws?roomId=playlist-ws&nickname=Tester`);
+      socketsToClose.push(ws);
+      const queue = createWsQueue(ws);
+      await queue.waitForType('ROOM_SNAPSHOT');
+
+      const validMetadata = {
+        playlistId: 'valid-playlist',
+        playlistTitle: '有效歌单',
+        playlistSource: 'netease',
+        playbackMode: 'sequence',
+      };
+      const invalidPayloads = [
+        { ...validMetadata, tracks: [] },
+        { ...validMetadata, tracks: [{ ...sampleTrackA, title: '' }] },
+        {
+          ...validMetadata,
+          tracks: Array.from({ length: 5_001 }, (_unused, index) => ({
+            ...sampleTrackA,
+            mid: `over-limit-${index}`,
+          })),
+        },
+        { ...validMetadata, tracks: [sampleTrackA], playbackMode: 'random' },
+      ];
+
+      for (const payload of invalidPayloads) {
+        ws.send(JSON.stringify({ type: 'ENQUEUE_PLAYLIST_GROUP', payload }));
+        const error = await queue.waitForType('ERROR');
+        expect(error.payload.code).toBe('ERR_INVALID_PAYLOAD');
+        const snapshot = roomManager.getSnapshot('playlist-ws');
+        expect(snapshot.playlistQueue).toEqual([]);
+        expect(snapshot.queue).toEqual([]);
+        expect(snapshot.playback.currentItem).toBeNull();
       }
 
-      const ws = new WebSocket(`ws://127.0.0.1:${addr.port}/ws?roomId=batch-ws&nickname=Tester`);
-      socketsToClose.push(ws);
-      const q = createWsQueue(ws);
-      await new Promise<void>((resolve) => ws.once('open', () => resolve()));
-      await q.waitForType('ROOM_SNAPSHOT');
-
-      // Non-array tracks
-      ws.send(JSON.stringify({ type: 'ENQUEUE_BATCH', payload: { tracks: 'invalid' } }));
-      const err1 = await q.waitForType('ERROR');
-      expect(err1.payload.code).toBe('ERR_INVALID_PAYLOAD');
-
-      // Invalid track element inside array
       ws.send(
         JSON.stringify({
-          type: 'ENQUEUE_BATCH',
-          payload: { tracks: [{ mid: '', title: 'Bad' }] },
+          type: 'ENQUEUE_PLAYLIST_GROUP',
+          payload: { ...validMetadata, tracks: [sampleTrackA, sampleTrackB] },
         })
       );
-      const err2 = await q.waitForType('ERROR');
-      expect(err2.payload.code).toBe('ERR_INVALID_PAYLOAD');
+      const accepted = await queue.waitForType('ROOM_SNAPSHOT');
+      expect(accepted.payload.playlistQueue).toHaveLength(1);
+      expect(accepted.payload.queue).toEqual([]);
+      expect(accepted.payload.playback.currentItem?.track.mid).toBe(sampleTrackA.mid);
 
-      // Valid ENQUEUE_BATCH broadcasts ROOM_SNAPSHOT
-      ws.send(
-        JSON.stringify({
-          type: 'ENQUEUE_BATCH',
-          payload: { tracks: [sampleTrackA, sampleTrackB], shuffle: false, replaceQueue: false },
-        })
-      );
-      const snapMsg = await q.waitForType('ROOM_SNAPSHOT');
-      expect(snapMsg.payload.playback.status).toBe('playing');
-      expect(snapMsg.payload.playback.currentItem?.track.mid).toBe('001abc');
-      expect(snapMsg.payload.queue.map((item) => item.track.mid)).toEqual(['002def']);
+      const playlistQueueId = accepted.payload.playlistQueue[0].playlistQueueId;
+      ws.send(JSON.stringify({ type: 'REMOVE_PLAYLIST_GROUP', payload: { playlistQueueId } }));
+      const removed = await queue.waitForType('ROOM_SNAPSHOT');
+      expect(removed.payload.playlistQueue).toEqual([]);
+      expect(removed.payload.playback.currentItem?.track.mid).toBe(sampleTrackA.mid);
     });
   });
 });

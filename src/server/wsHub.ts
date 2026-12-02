@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Server as HttpServer } from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
 import type { Track, WsClientMessage, WsServerMessage } from '../shared/types.js';
-import { normalizeRoomId, RoomManager } from './roomManager.js';
+import { MAX_PLAYLIST_TRACKS, normalizeRoomId, RoomManager } from './roomManager.js';
 
 interface RoomClient {
   clientId: string;
@@ -17,7 +17,7 @@ function sendJson(ws: WebSocket, message: WsServerMessage): void {
 }
 
 function isValidTrack(value: unknown): value is Track {
-  if (!value || typeof value !== 'object') {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return false;
   }
   const t = value as Record<string, unknown>;
@@ -25,10 +25,43 @@ function isValidTrack(value: unknown): value is Track {
     typeof t.mid === 'string' &&
     t.mid.trim().length > 0 &&
     typeof t.title === 'string' &&
+    t.title.trim().length > 0 &&
     typeof t.artist === 'string' &&
+    t.artist.trim().length > 0 &&
     typeof t.durationSec === 'number' &&
     Number.isFinite(t.durationSec) &&
-    (t.source === 'qq' || t.source === 'netease' || t.source === 'mock')
+    t.durationSec >= 0 &&
+    (t.source === 'qq' || t.source === 'netease' || t.source === 'mock') &&
+    (t.id === undefined || (typeof t.id === 'number' && Number.isFinite(t.id))) &&
+    (t.album === undefined || typeof t.album === 'string') &&
+    (t.coverUrl === undefined || typeof t.coverUrl === 'string')
+  );
+}
+
+function isValidPlaylistGroupPayload(value: unknown): value is {
+  playlistId: string;
+  playlistTitle: string;
+  playlistSource: 'qq' | 'netease';
+  coverUrl?: string;
+  tracks: Track[];
+  playbackMode: 'sequence' | 'shuffle';
+} {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return false;
+  }
+  const payload = value as Record<string, unknown>;
+  return (
+    typeof payload.playlistId === 'string' &&
+    payload.playlistId.trim().length > 0 &&
+    typeof payload.playlistTitle === 'string' &&
+    payload.playlistTitle.trim().length > 0 &&
+    (payload.playlistSource === 'qq' || payload.playlistSource === 'netease') &&
+    (payload.coverUrl === undefined || typeof payload.coverUrl === 'string') &&
+    Array.isArray(payload.tracks) &&
+    payload.tracks.length > 0 &&
+    payload.tracks.length <= MAX_PLAYLIST_TRACKS &&
+    payload.tracks.every((track) => isValidTrack(track)) &&
+    (payload.playbackMode === 'sequence' || payload.playbackMode === 'shuffle')
   );
 }
 
@@ -147,28 +180,48 @@ export function attachWsHub(server: HttpServer, roomManager: RoomManager): WebSo
           break;
         }
 
-        case 'ENQUEUE_BATCH': {
-          const payload = msg.payload as
-            | { tracks?: unknown; shuffle?: unknown; replaceQueue?: unknown }
-            | undefined;
-          if (
-            !payload ||
-            !Array.isArray(payload.tracks) ||
-            !payload.tracks.every((t) => isValidTrack(t))
-          ) {
+        case 'ENQUEUE_PLAYLIST_GROUP': {
+          const payload = msg.payload as unknown;
+          if (!isValidPlaylistGroupPayload(payload)) {
             sendJson(ws, {
               type: 'ERROR',
               payload: {
                 code: 'ERR_INVALID_PAYLOAD',
-                message: 'ENQUEUE_BATCH requires a valid tracks array',
+                message: `ENQUEUE_PLAYLIST_GROUP requires valid metadata and between 1 and ${MAX_PLAYLIST_TRACKS} valid tracks`,
               },
             });
             return;
           }
-          const nextSnap = roomManager.enqueueBatch(roomId, payload.tracks, client.nickname, {
-            shuffle: Boolean(payload.shuffle),
-            replaceQueue: Boolean(payload.replaceQueue),
-          });
+          const nextSnap = roomManager.enqueuePlaylistGroup(
+            roomId,
+            {
+              playlistId: payload.playlistId,
+              playlistTitle: payload.playlistTitle,
+              playlistSource: payload.playlistSource,
+              ...(payload.coverUrl === undefined ? {} : { coverUrl: payload.coverUrl }),
+            },
+            payload.tracks,
+            client.nickname,
+            payload.playbackMode
+          );
+          broadcast(roomId, { type: 'ROOM_SNAPSHOT', payload: nextSnap });
+          break;
+        }
+
+        case 'REMOVE_PLAYLIST_GROUP': {
+          const playlistQueueId = (msg.payload as { playlistQueueId?: unknown } | undefined)
+            ?.playlistQueueId;
+          if (typeof playlistQueueId !== 'string' || playlistQueueId.trim().length === 0) {
+            sendJson(ws, {
+              type: 'ERROR',
+              payload: {
+                code: 'ERR_INVALID_PAYLOAD',
+                message: 'REMOVE_PLAYLIST_GROUP requires playlistQueueId',
+              },
+            });
+            return;
+          }
+          const nextSnap = roomManager.removePlaylistGroup(roomId, playlistQueueId);
           broadcast(roomId, { type: 'ROOM_SNAPSHOT', payload: nextSnap });
           break;
         }

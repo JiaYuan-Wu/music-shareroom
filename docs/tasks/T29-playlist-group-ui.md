@@ -1,8 +1,8 @@
----
+﻿---
 task_id: T29
 title: 将歌单整单播放改为可展开的房间共享分组
 wave: 2
-status: WAITING
+status: READY
 branch: feat/T29-playlist-group-ui
 ---
 
@@ -56,3 +56,4 @@ branch: feat/T29-playlist-group-ui
 }
 ```
 <!-- HANDOVER-END -->
+

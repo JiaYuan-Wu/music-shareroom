@@ -5,6 +5,9 @@ import type {
   ChatMessage,
   PlaybackState,
   PlayMode,
+  PlaylistDescriptor,
+  PlaylistPlaybackMode,
+  PlaylistQueueItem,
   QueueItem,
   RoomMember,
   RoomSnapshot,
@@ -13,6 +16,7 @@ import type {
 
 export const MAX_HISTORY_ITEMS = 200;
 export const MAX_CHAT_MESSAGES = 50;
+export const MAX_PLAYLIST_TRACKS = 5_000;
 export const RECOMMEND_QUEUE_TARGET = 20;
 
 export type RecommendProvider = (roomId: string, recentTracks: Track[]) => Promise<Track | null>;
@@ -27,6 +31,8 @@ interface InternalRoom {
   roomId: string;
   playback: PlaybackState;
   queue: QueueItem[];
+  playlistQueue: PlaylistQueueItem[];
+  activePlaylistQueueId: string | null;
   recommendQueue: QueueItem[];
   history: QueueItem[];
   playMode: PlayMode;
@@ -37,6 +43,8 @@ interface InternalRoom {
 
 interface PersistedRoomState {
   queue: QueueItem[];
+  playlistQueue: PlaylistQueueItem[];
+  activePlaylistQueueId: string | null;
   currentItem: QueueItem | null;
   playUrl: string | null;
   positionSec: number;
@@ -115,6 +123,79 @@ export class RoomManager {
       (item as QueueItem).track !== null &&
       typeof (item as QueueItem).track.mid === 'string'
     );
+  }
+
+  private isValidTrack(track: unknown): track is Track {
+    if (!track || typeof track !== 'object' || Array.isArray(track)) {
+      return false;
+    }
+    const value = track as Record<string, unknown>;
+    return (
+      typeof value.mid === 'string' &&
+      value.mid.trim().length > 0 &&
+      typeof value.title === 'string' &&
+      value.title.trim().length > 0 &&
+      typeof value.artist === 'string' &&
+      value.artist.trim().length > 0 &&
+      typeof value.durationSec === 'number' &&
+      Number.isFinite(value.durationSec) &&
+      value.durationSec >= 0 &&
+      (value.source === 'qq' || value.source === 'netease' || value.source === 'mock') &&
+      (value.id === undefined || (typeof value.id === 'number' && Number.isFinite(value.id))) &&
+      (value.album === undefined || typeof value.album === 'string') &&
+      (value.coverUrl === undefined || typeof value.coverUrl === 'string')
+    );
+  }
+
+  private isValidPlaylistQueueItem(item: unknown): item is PlaylistQueueItem {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      return false;
+    }
+    const value = item as Record<string, unknown>;
+    if (
+      typeof value.playlistQueueId !== 'string' ||
+      value.playlistQueueId.trim().length === 0 ||
+      typeof value.playlistId !== 'string' ||
+      value.playlistId.trim().length === 0 ||
+      typeof value.playlistTitle !== 'string' ||
+      value.playlistTitle.trim().length === 0 ||
+      (value.playlistSource !== 'qq' && value.playlistSource !== 'netease') ||
+      (value.coverUrl !== undefined && typeof value.coverUrl !== 'string') ||
+      !Array.isArray(value.tracks) ||
+      value.tracks.length === 0 ||
+      value.tracks.length > MAX_PLAYLIST_TRACKS ||
+      !value.tracks.every((track) => this.isValidTrack(track)) ||
+      (value.playbackMode !== 'sequence' && value.playbackMode !== 'shuffle') ||
+      !Array.isArray(value.playbackOrder) ||
+      value.playbackOrder.length !== value.tracks.length ||
+      !Number.isInteger(value.nextTrackIndex) ||
+      (value.nextTrackIndex as number) < 0 ||
+      (value.nextTrackIndex as number) > value.tracks.length ||
+      typeof value.addedBy !== 'string' ||
+      typeof value.addedAt !== 'number' ||
+      !Number.isFinite(value.addedAt)
+    ) {
+      return false;
+    }
+
+    const order = value.playbackOrder as unknown[];
+    const trackCount = (value.tracks as unknown[]).length;
+    return (
+      order.every(
+        (index) =>
+          Number.isInteger(index) &&
+          (index as number) >= 0 &&
+          (index as number) < trackCount
+      ) && new Set(order).size === order.length
+    );
+  }
+
+  private clonePlaylistQueueItem(item: PlaylistQueueItem): PlaylistQueueItem {
+    return {
+      ...item,
+      tracks: item.tracks.map((track) => ({ ...track })),
+      playbackOrder: [...item.playbackOrder],
+    };
   }
 
   private loadPersistedHistories(): void {
@@ -208,9 +289,21 @@ export class RoomManager {
             : 'sequence';
         const autoRecommend =
           typeof rawObj.autoRecommend === 'boolean' ? rawObj.autoRecommend : true;
+        const playlistQueue = Array.isArray(rawObj.playlistQueue)
+          ? rawObj.playlistQueue
+              .filter((item): item is PlaylistQueueItem => this.isValidPlaylistQueueItem(item))
+              .map((item) => this.clonePlaylistQueueItem(item))
+          : [];
+        const activePlaylistQueueId =
+          typeof rawObj.activePlaylistQueueId === 'string' &&
+          playlistQueue.some((item) => item.playlistQueueId === rawObj.activePlaylistQueueId)
+            ? rawObj.activePlaylistQueueId
+            : null;
 
         this.persistedStates.set(normalizeRoomId(roomId), {
           queue,
+          playlistQueue,
+          activePlaylistQueueId,
           currentItem,
           playUrl,
           positionSec,
@@ -232,6 +325,8 @@ export class RoomManager {
       for (const [roomId, state] of this.persistedStates.entries()) {
         data[roomId] = {
           queue: [...state.queue],
+          playlistQueue: state.playlistQueue.map((item) => this.clonePlaylistQueueItem(item)),
+          activePlaylistQueueId: state.activePlaylistQueueId,
           currentItem: state.currentItem,
           playUrl: state.playUrl,
           positionSec: state.positionSec,
@@ -243,6 +338,8 @@ export class RoomManager {
         const currentItem = room.playback.currentItem;
         data[roomId] = {
           queue: [...room.queue],
+          playlistQueue: room.playlistQueue.map((item) => this.clonePlaylistQueueItem(item)),
+          activePlaylistQueueId: room.activePlaylistQueueId,
           currentItem,
           playUrl: currentItem ? room.playback.playUrl : null,
           positionSec: currentItem ? Math.max(0, room.playback.positionSec) : 0,
@@ -297,6 +394,10 @@ export class RoomManager {
           updatedAt: this.now(),
         },
         queue: restoredState ? [...restoredState.queue] : [],
+        playlistQueue: restoredState
+          ? restoredState.playlistQueue.map((item) => this.clonePlaylistQueueItem(item))
+          : [],
+        activePlaylistQueueId: restoredState?.activePlaylistQueueId ?? null,
         recommendQueue: [],
         history: restoredHistory ? [...restoredHistory] : [],
         playMode: restoredState?.playMode ?? 'sequence',
@@ -317,11 +418,50 @@ export class RoomManager {
     return Math.max(0, playback.positionSec);
   }
 
+  private takeNextPlaylistTrack(room: InternalRoom, nowMs: number): QueueItem | null {
+    while (true) {
+      let group = room.activePlaylistQueueId
+        ? room.playlistQueue.find(
+            (item) => item.playlistQueueId === room.activePlaylistQueueId
+          ) ?? null
+        : null;
+
+      if (!group) {
+        room.activePlaylistQueueId = null;
+        group = room.playlistQueue[0] ?? null;
+        if (!group) {
+          return null;
+        }
+        room.activePlaylistQueueId = group.playlistQueueId;
+      }
+
+      if (group.nextTrackIndex >= group.playbackOrder.length) {
+        room.playlistQueue = room.playlistQueue.filter(
+          (item) => item.playlistQueueId !== group!.playlistQueueId
+        );
+        room.activePlaylistQueueId = null;
+        continue;
+      }
+
+      const trackIndex = group.playbackOrder[group.nextTrackIndex]!;
+      group.nextTrackIndex += 1;
+      const track = group.tracks[trackIndex]!;
+      return {
+        queueId: randomUUID(),
+        track: { ...track },
+        addedBy: group.addedBy,
+        addedAt: group.addedAt,
+      };
+    }
+  }
+
   private buildSnapshot(room: InternalRoom, nowMs: number): RoomSnapshot {
     return {
       roomId: room.roomId,
       playback: { ...room.playback },
       queue: [...room.queue],
+      playlistQueue: room.playlistQueue.map((item) => this.clonePlaylistQueueItem(item)),
+      activePlaylistQueueId: room.activePlaylistQueueId,
       recommendQueue: [...room.recommendQueue],
       history: [...room.history],
       playMode: room.playMode,
@@ -403,67 +543,69 @@ export class RoomManager {
     };
   }
 
-  enqueueBatch(
+  enqueuePlaylistGroup(
     roomId: string | undefined,
+    playlist: PlaylistDescriptor,
     tracks: Track[],
     addedBy: string,
-    options?: { shuffle?: boolean; replaceQueue?: boolean }
+    playbackMode: PlaylistPlaybackMode
   ): RoomSnapshot {
-    if (tracks.length === 0) {
-      return this.getSnapshot(roomId);
+    if (
+      !playlist ||
+      typeof playlist.playlistId !== 'string' ||
+      playlist.playlistId.trim().length === 0 ||
+      typeof playlist.playlistTitle !== 'string' ||
+      playlist.playlistTitle.trim().length === 0 ||
+      (playlist.playlistSource !== 'qq' && playlist.playlistSource !== 'netease') ||
+      (playlist.coverUrl !== undefined && typeof playlist.coverUrl !== 'string') ||
+      !Array.isArray(tracks) ||
+      tracks.length === 0 ||
+      tracks.length > MAX_PLAYLIST_TRACKS ||
+      !tracks.every((track) => this.isValidTrack(track)) ||
+      (playbackMode !== 'sequence' && playbackMode !== 'shuffle')
+    ) {
+      throw new Error('Invalid playlist group payload');
     }
 
     const room = this.ensureRoom(roomId);
     const nowMs = this.now();
-    const safeAddedBy = addedBy.trim() || 'Guest';
-
-    const orderedTracks = [...tracks];
-    if (options?.shuffle) {
-      for (let i = orderedTracks.length - 1; i > 0; i -= 1) {
+    const playbackOrder = tracks.map((_track, index) => index);
+    if (playbackMode === 'shuffle') {
+      for (let i = playbackOrder.length - 1; i > 0; i -= 1) {
         const j = Math.floor(Math.random() * (i + 1));
-        const temp = orderedTracks[i]!;
-        orderedTracks[i] = orderedTracks[j]!;
-        orderedTracks[j] = temp;
+        [playbackOrder[i], playbackOrder[j]] = [playbackOrder[j]!, playbackOrder[i]!];
       }
     }
 
-    const items: QueueItem[] = orderedTracks.map((track) => ({
-      queueId: randomUUID(),
-      track,
-      addedBy: safeAddedBy,
+    const group: PlaylistQueueItem = {
+      playlistQueueId: randomUUID(),
+      playlistId: playlist.playlistId.trim(),
+      playlistTitle: playlist.playlistTitle.trim(),
+      playlistSource: playlist.playlistSource,
+      ...(playlist.coverUrl === undefined ? {} : { coverUrl: playlist.coverUrl }),
+      tracks: tracks.map((track) => ({ ...track })),
+      playbackMode,
+      playbackOrder,
+      nextTrackIndex: 0,
+      addedBy: addedBy.trim() || 'Guest',
       addedAt: nowMs,
-    }));
+    };
+    room.playlistQueue.push(group);
 
-    if (options?.replaceQueue) {
-      room.queue = [];
-      if (room.playback.currentItem) {
-        this.pushHistory(room, room.playback.currentItem);
+    if (room.playback.status === 'idle' && !room.playback.currentItem && room.queue.length === 0) {
+      const firstItem = this.takeNextPlaylistTrack(room, nowMs);
+      if (firstItem) {
+        room.playback = {
+          status: 'playing',
+          currentItem: firstItem,
+          playUrl: this.resolvePlayUrl(firstItem.track),
+          positionSec: 0,
+          updatedAt: nowMs,
+        };
       }
-      const [firstItem, ...restItems] = items;
-      room.playback = {
-        status: 'playing',
-        currentItem: firstItem!,
-        playUrl: this.resolvePlayUrl(firstItem!.track),
-        positionSec: 0,
-        updatedAt: nowMs,
-      };
-      room.queue.push(...restItems);
-    } else if (room.playback.status === 'idle' || !room.playback.currentItem) {
-      const [firstItem, ...restItems] = items;
-      room.playback = {
-        status: 'playing',
-        currentItem: firstItem!,
-        playUrl: this.resolvePlayUrl(firstItem!.track),
-        positionSec: 0,
-        updatedAt: nowMs,
-      };
-      room.queue.push(...restItems);
-    } else {
-      room.queue.push(...items);
     }
 
     this.persistStates();
-
     return this.buildSnapshot(room, nowMs);
   }
 
@@ -477,15 +619,17 @@ export class RoomManager {
         status: 'playing',
         updatedAt: nowMs,
       };
-    } else if (room.playback.status === 'idle' && room.queue.length > 0) {
-      const nextItem = room.queue.shift()!;
-      room.playback = {
-        status: 'playing',
-        currentItem: nextItem,
-        playUrl: this.resolvePlayUrl(nextItem.track),
-        positionSec: 0,
-        updatedAt: nowMs,
-      };
+    } else if (room.playback.status === 'idle' && !room.playback.currentItem) {
+      const nextItem = room.queue.shift() ?? this.takeNextPlaylistTrack(room, nowMs);
+      if (nextItem) {
+        room.playback = {
+          status: 'playing',
+          currentItem: nextItem,
+          playUrl: this.resolvePlayUrl(nextItem.track),
+          positionSec: 0,
+          updatedAt: nowMs,
+        };
+      }
     }
 
     this.persistStates();
@@ -542,7 +686,12 @@ export class RoomManager {
   }
 
   private triggerAutoRecommend(room: InternalRoom): void {
-    if (!room.autoRecommend || !this.recommendProvider) {
+    if (
+      !room.autoRecommend ||
+      !this.recommendProvider ||
+      room.queue.length > 0 ||
+      room.playlistQueue.length > 0
+    ) {
       return;
     }
     if (this.pendingRecommendRooms.has(room.roomId)) {
@@ -563,7 +712,12 @@ export class RoomManager {
         if (!latestRoom || !latestRoom.autoRecommend) {
           return;
         }
-        if (latestRoom.playback.status === 'idle' && !latestRoom.playback.currentItem) {
+        if (
+          latestRoom.playback.status === 'idle' &&
+          !latestRoom.playback.currentItem &&
+          latestRoom.queue.length === 0 &&
+          latestRoom.playlistQueue.length === 0
+        ) {
           const { snapshot } = this.enqueue(room.roomId, track, '自动推荐', false);
           this.emitSnapshot(room.roomId, snapshot);
         }
@@ -655,8 +809,8 @@ export class RoomManager {
     const nowMs = this.now();
     this.pushHistory(room, room.playback.currentItem);
 
-    // Always prioritize user-enqueued tracks in room.queue
-    let nextItem = room.queue.shift() ?? null;
+    // User-enqueued tracks take priority, followed by the active/FIFO playlist group.
+    let nextItem = room.queue.shift() ?? this.takeNextPlaylistTrack(room, nowMs);
     if (!nextItem && room.autoRecommend && room.recommendQueue.length > 0) {
       nextItem = room.recommendQueue.shift() ?? null;
       void this.ensureRecommendQueue(room.roomId);
@@ -722,6 +876,19 @@ export class RoomManager {
     room.queue = room.queue.filter((item) => item.queueId !== queueId);
     this.persistStates();
     return { queue: [...room.queue] };
+  }
+
+  removePlaylistGroup(roomId: string | undefined, playlistQueueId: string): RoomSnapshot {
+    const room = this.ensureRoom(roomId);
+    room.playlistQueue = room.playlistQueue.filter(
+      (item) => item.playlistQueueId !== playlistQueueId
+    );
+    if (room.activePlaylistQueueId === playlistQueueId) {
+      // The current audio item remains untouched; only its unplayed group tracks are discarded.
+      room.activePlaylistQueueId = null;
+    }
+    this.persistStates();
+    return this.buildSnapshot(room, this.now());
   }
 
   playRecommendItem(

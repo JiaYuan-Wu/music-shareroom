@@ -2,7 +2,7 @@
 task_id: T28
 title: 实现房间级歌单分组队列与断点续播
 wave: 1
-status: READY
+status: ARCHIVED
 branch: feat/T28-playlist-group-server
 ---
 
@@ -45,14 +45,20 @@ branch: feat/T28-playlist-group-server
 <!-- HANDOVER-START -->
 ```json
 {
-  "status": "PENDING",
-  "mve_passed": false,
-  "delivered_files": [],
-  "public_interface": "",
-  "mve_evidence": "",
+  "status": "READY_FOR_MERGE",
+  "mve_passed": true,
+  "delivered_files": [
+    "src/shared/types.ts",
+    "src/server/roomManager.ts",
+    "src/server/wsHub.ts",
+    "tests/roomManager.test.ts",
+    "docs/tasks/T28-playlist-group-server.md"
+  ],
+  "public_interface": "新增 PlaylistQueueItem、RoomSnapshot.playlistQueue/activePlaylistQueueId、ENQUEUE_PLAYLIST_GROUP/REMOVE_PLAYLIST_GROUP、RoomManager.enqueuePlaylistGroup()/removePlaylistGroup()；移除服务端 ENQUEUE_BATCH/enqueueBatch。",
+  "mve_evidence": "cmd.exe /d /s /c \"npm.cmd run build:client && npx.cmd vitest run && npx.cmd tsc --noEmit\"：build:client 成功；Vitest 5/5 文件、84/84 测试通过；tsc --noEmit 退出码 0。",
   "blockers": "",
-  "next_action": "",
-  "context_notes": ""
+  "next_action": "在主分支运行 orchestrate.ps1 collect T28；通过后解锁并派发 T29 客户端改造。",
+  "context_notes": "T28 按要求移除了服务端旧批量入队协议；现有客户端要等 T29 更新后才能发送新歌单组协议。未新增依赖，未修改 .data/ 或 context/。"
 }
 ```
 <!-- HANDOVER-END -->
