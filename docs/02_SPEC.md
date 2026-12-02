@@ -175,3 +175,6 @@ export type ErrorCode =
 - `2026-12-02`：五期扩展（实时歌词半透明背景）：
   - 新增 `GET /api/qq/lyric/:mid` 与 `GET /api/netease/lyric/:id` 返回 `{ ok: true, data: { lrc: string } }`；
   - 前端新增 LRC 解析与实时高亮匹配，在程序底部渲染半透明非遮挡（`pointer-events-none`）实时歌词背景，并在 `PlayerBar` 提供显示/隐藏开关。
+- `2026-12-02`：六期扩展（歌单批量顺序/随机播放）：
+  - `WsClientMessage` 新增 `ENQUEUE_BATCH`（`{ tracks: Track[], shuffle?: boolean, replaceQueue?: boolean }`）；
+  - `RoomManager.enqueueBatch` 支持顺序/随机批量入队与可选替换当前队列，前端 QQ/网易云歌单详情顶部新增对应控制栏。
