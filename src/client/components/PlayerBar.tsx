@@ -149,6 +149,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
 }) => {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const pendingSeekSecRef = useRef<number | null>(null);
+  const autoSkippedQueueIdRef = useRef<string | null>(null);
   const [displaySec, setDisplaySec] = useState<number>(0);
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [dragSec, setDragSec] = useState<number>(0);
@@ -156,6 +157,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   const [volume, setVolume] = useState<number>(getInitialVolume);
   const [muted, setMuted] = useState<boolean>(getInitialMuted);
   const [fallbackKey, setFallbackKey] = useState<string | null>(null);
+  const [unavailableNotice, setUnavailableNotice] = useState<string | null>(null);
 
   useAudioEffects(audioRef, audioEffect);
 
@@ -417,6 +419,13 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   const handleAudioError = () => {
     if (track && audioQuality !== 'standard' && fallbackKey !== currentQualityKey) {
       setFallbackKey(currentQualityKey);
+      return;
+    }
+    if (currentItem && autoSkippedQueueIdRef.current !== currentItem.queueId) {
+      autoSkippedQueueIdRef.current = currentItem.queueId;
+      setUnavailableNotice(`《${currentItem.track.title}》暂无版权或需 VIP，已自动跳过`);
+      window.setTimeout(() => setUnavailableNotice(null), 4000);
+      onTrackEnded(currentItem.queueId);
     }
   };
 
@@ -487,6 +496,15 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
               <span>{msg.text}</span>
             </div>
           ))}
+        </div>
+      )}
+
+      {/* Unavailable track auto-skip banner */}
+      {unavailableNotice && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-44 z-40 flex justify-center px-4 lg:bottom-32">
+          <div className="rounded-full border border-amber-400/30 bg-slate-900/90 px-4 py-2 text-xs font-medium text-amber-200 shadow-lg backdrop-blur-xl">
+            {unavailableNotice}
+          </div>
         </div>
       )}
 

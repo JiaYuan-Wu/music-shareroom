@@ -2,6 +2,12 @@
 
 > 按时间倒序记录。每次有效开发、排障或 `collect` 归档收尾时追加一条，确保任何新打开的 Agent 都能快速回溯脉络。
 
+## 2026-12-02 12:27 | Agent: Sub-Agent (T26) | 归档 修复不可播歌曲 404 时静默卡死不自动跳过的问题
+- **改动摘要**：交付文件 `src/client/components/PlayerBar.tsx`；对外接口：PlayerBar (auto-skip unplayable 404 tracks with banner notice)
+- **交接与坑点备注**：标准音质仍触发 audio error（如 404 ERR_SONG_UNAVAILABLE 无版权/VIP 曲目）时，展示提示并按 queueId 防抖自动调用 onTrackEnded 跳过下一首。
+- **验证结果**：门禁 3 白名单与门禁 4 erify_cmd 实测通过，已 Squash 合并至 `main`。
+- **遗留 / 下一步**：orchestrate.ps1 collect T26
+
 ## 2026-12-02 12:10 | Agent: Sub-Agent (T25) | 归档 修复高音质 NotSupportedError 误判为自动播放拦截导致无声
 - **改动摘要**：交付文件 `src/client/components/PlayerBar.tsx`；对外接口：PlayerBar (with NotSupportedError auto-fallback to standard quality)
 - **交接与坑点备注**：高音质返回 audio/x-ogg 等浏览器不支持格式抛出 NotSupportedError 时，不再误判为 autoplayBlocked，直接自动回落 standard 音质。

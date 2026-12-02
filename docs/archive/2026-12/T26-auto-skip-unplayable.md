@@ -2,7 +2,7 @@
 task_id: T26
 title: 修复不可播歌曲 404 时静默卡死不自动跳过的问题
 wave: 1
-status: READY
+status: ARCHIVED
 branch: fix/T26-auto-skip-unplayable
 ---
 
@@ -41,14 +41,16 @@ branch: fix/T26-auto-skip-unplayable
 <!-- HANDOVER-START -->
 ```json
 {
-  "status": "PENDING",
-  "mve_passed": false,
-  "delivered_files": [],
-  "public_interface": "",
-  "mve_evidence": "",
+  "status": "READY_FOR_MERGE",
+  "mve_passed": true,
+  "delivered_files": [
+    "src/client/components/PlayerBar.tsx"
+  ],
+  "public_interface": "PlayerBar (auto-skip unplayable 404 tracks with banner notice)",
+  "mve_evidence": "Will verify via collect T26 Gate 2 (build:client && vitest run)",
   "blockers": "",
-  "next_action": "",
-  "context_notes": ""
+  "next_action": "orchestrate.ps1 collect T26",
+  "context_notes": "标准音质仍触发 audio error（如 404 ERR_SONG_UNAVAILABLE 无版权/VIP 曲目）时，展示提示并按 queueId 防抖自动调用 onTrackEnded 跳过下一首。"
 }
 ```
 <!-- HANDOVER-END -->

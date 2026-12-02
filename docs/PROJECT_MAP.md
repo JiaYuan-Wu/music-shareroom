@@ -44,6 +44,7 @@
 | 2026-12-02 | `T23` | `src/shared/types.ts, src/server/roomManager.ts, src/server/wsHub.ts, src/client/hooks/useRoomSync.ts, src/client/components/SearchAndPlaylistPanel.tsx, src/client/App.tsx, tests/roomManager.test.ts` | RoomManager.enqueueBatch, WsClientMessage.ENQUEUE_BATCH, useRoomSync.enqueueBatch, SearchAndPlaylistPanelProps.onEnqueueBatch |
 | 2026-12-02 | `T24` | `src/client/hooks/useAudioEffects.ts, src/client/components/PlayerBar.tsx` | useAudioEffects, PlayerBar (with quality fallback & AudioContext auto-resume) |
 | 2026-12-02 | `T25` | `src/client/components/PlayerBar.tsx` | PlayerBar (with NotSupportedError auto-fallback to standard quality) |
+| 2026-12-02 | `T26` | `src/client/components/PlayerBar.tsx` | PlayerBar (auto-skip unplayable 404 tracks with banner notice) |
 <!-- MAP-TABLE-END -->
 
 ## 三、关键约定
