@@ -1,8 +1,8 @@
-﻿---
+---
 task_id: T29
 title: 将歌单整单播放改为可展开的房间共享分组
 wave: 2
-status: READY
+status: ARCHIVED
 branch: feat/T29-playlist-group-ui
 ---
 
@@ -45,14 +45,20 @@ branch: feat/T29-playlist-group-ui
 <!-- HANDOVER-START -->
 ```json
 {
-  "status": "PENDING",
-  "mve_passed": false,
-  "delivered_files": [],
-  "public_interface": "",
-  "mve_evidence": "",
+  "status": "READY_FOR_MERGE",
+  "mve_passed": true,
+  "delivered_files": [
+    "src/client/hooks/useRoomSync.ts",
+    "src/client/components/SearchAndPlaylistPanel.tsx",
+    "src/client/components/QueuePanel.tsx",
+    "src/client/App.tsx",
+    "tests/clientSync.test.ts"
+  ],
+  "public_interface": "useRoomSync 暴露 playlistQueue、activePlaylistQueueId、enqueuePlaylistGroup(playlist, tracks, playbackMode) 与 removePlaylistGroup(playlistQueueId)，移除 enqueueBatch；歌单详情用一次 ENQUEUE_PLAYLIST_GROUP 添加 QQ/网易云整单，QueuePanel 在单曲与推荐之间展示可展开歌单组并支持同步移除，桌面和移动路径均已接线。",
+  "mve_evidence": "指定门禁命令通过：客户端构建、85/85 测试、TypeScript 检查。另在 NODE_ENV=test 本地 WebSocket 实测 QQ 与网易云各加入一个歌单组（每组 2 首），共享快照中普通单曲队列仍为 1 首，移除两组后快照同步为空。浏览器工具无法启动页面（about:blank page_crashed），因此未完成视觉浏览器验收；用上述实时协议验收替代。",
   "blockers": "",
-  "next_action": "",
-  "context_notes": ""
+  "next_action": "主会话 collect T29；浏览器恢复可用后补做 QQ/网易云歌单组展开与移动布局视觉验收。",
+  "context_notes": "本任务遵循 Role-B 白名单，未改 context、server、shared types 或依赖。可视浏览器因页面启动崩溃不可用；用 NODE_ENV=test 本地 WebSocket 对整单分组加入、普通队列数量保持及分组移除做了实时验收。"
 }
 ```
 <!-- HANDOVER-END -->

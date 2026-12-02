@@ -16,6 +16,9 @@ import {
 import type {
   ApiResponse,
   NeteaseAuthStatus,
+  PlaylistDescriptor,
+  PlaylistPlaybackMode,
+  PlaylistSource,
   PlaylistSummary,
   QQAuthStatus,
   Track,
@@ -31,7 +34,11 @@ export interface SearchAndPlaylistPanelProps {
   activeTab?: SearchPlaylistTab;
   onTabChange?: (tab: SearchPlaylistTab) => void;
   onEnqueue: (track: Track, playNext?: boolean) => void;
-  onEnqueueBatch?: (tracks: Track[], options?: { shuffle?: boolean; replaceQueue?: boolean }) => void;
+  onEnqueuePlaylistGroup: (
+    playlist: PlaylistDescriptor,
+    tracks: Track[],
+    playbackMode: PlaylistPlaybackMode,
+  ) => void;
   onOpenAuthModal: () => void;
   onOpenNeteaseAuthModal: () => void;
   hideTabHeader?: boolean;
@@ -52,7 +59,7 @@ export const SearchAndPlaylistPanel: React.FC<SearchAndPlaylistPanelProps> = ({
   activeTab: controlledTab,
   onTabChange,
   onEnqueue,
-  onEnqueueBatch,
+  onEnqueuePlaylistGroup,
   onOpenAuthModal,
   onOpenNeteaseAuthModal,
   hideTabHeader = false,
@@ -91,25 +98,38 @@ export const SearchAndPlaylistPanel: React.FC<SearchAndPlaylistPanelProps> = ({
   const [neteasePlaylistTracks, setNeteasePlaylistTracks] = useState<Track[]>([]);
   const [neteasePlaylistTracksLoading, setNeteasePlaylistTracksLoading] = useState(false);
 
-  // Batch play state
-  const [replaceQueueOnBatch, setReplaceQueueOnBatch] = useState(false);
-  const [batchFeedback, setBatchFeedback] = useState<string | null>(null);
+  // Shared playlist-group feedback
+  const [playlistFeedback, setPlaylistFeedback] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!batchFeedback) return;
-    const timer = window.setTimeout(() => setBatchFeedback(null), 2500);
+    if (!playlistFeedback) return;
+    const timer = window.setTimeout(() => setPlaylistFeedback(null), 2500);
     return () => window.clearTimeout(timer);
-  }, [batchFeedback]);
+  }, [playlistFeedback]);
 
-  const handleBatchPlay = useCallback(
-    (tracks: Track[], shuffle: boolean) => {
-      if (tracks.length === 0 || !onEnqueueBatch) return;
-      onEnqueueBatch(tracks, { shuffle, replaceQueue: replaceQueueOnBatch });
-      setBatchFeedback(
-        `${replaceQueueOnBatch ? '已替换队列并' : '已批量'}加入 ${tracks.length} 首（${shuffle ? '随机' : '顺序'}）`,
+  const handlePlaylistGroupPlay = useCallback(
+    (
+      playlist: PlaylistSummary,
+      playlistSource: PlaylistSource,
+      tracks: Track[],
+      playbackMode: PlaylistPlaybackMode,
+    ) => {
+      if (tracks.length === 0) return;
+      onEnqueuePlaylistGroup(
+        {
+          playlistId: playlist.id,
+          playlistTitle: playlist.title,
+          playlistSource,
+          coverUrl: playlist.coverUrl,
+        },
+        tracks,
+        playbackMode,
+      );
+      setPlaylistFeedback(
+        `已加入歌单组「${playlist.title}」· ${tracks.length} 首（${playbackMode === 'shuffle' ? '随机' : '顺序'}）`,
       );
     },
-    [onEnqueueBatch, replaceQueueOnBatch],
+    [onEnqueuePlaylistGroup],
   );
 
   const handleSearch = async (e: React.FormEvent) => {
@@ -349,6 +369,7 @@ export const SearchAndPlaylistPanel: React.FC<SearchAndPlaylistPanelProps> = ({
     error,
     onSelectItem,
     accentClass,
+    playlistSource,
   }: {
     isAuthenticated: boolean;
     emptyTitle: string;
@@ -364,6 +385,7 @@ export const SearchAndPlaylistPanel: React.FC<SearchAndPlaylistPanelProps> = ({
     error: string | null;
     onSelectItem: (playlist: PlaylistSummary) => void;
     accentClass: 'emerald' | 'rose';
+    playlistSource: PlaylistSource;
   }) => {
     const isRose = accentClass === 'rose';
     if (!isAuthenticated) {
@@ -409,12 +431,12 @@ export const SearchAndPlaylistPanel: React.FC<SearchAndPlaylistPanelProps> = ({
             </div>
           )}
 
-          {!tracksLoading && tracks.length > 0 && onEnqueueBatch && (
+          {!tracksLoading && tracks.length > 0 && (
             <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-slate-950/55 px-3 py-2">
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => handleBatchPlay(tracks, false)}
+                  onClick={() => handlePlaylistGroupPlay(selected, playlistSource, tracks, 'sequence')}
                   className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
                     isRose
                       ? 'bg-rose-500 text-white shadow-sm shadow-rose-500/25 hover:bg-rose-400'
@@ -426,7 +448,7 @@ export const SearchAndPlaylistPanel: React.FC<SearchAndPlaylistPanelProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleBatchPlay(tracks, true)}
+                  onClick={() => handlePlaylistGroupPlay(selected, playlistSource, tracks, 'shuffle')}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-white/15 hover:text-white"
                 >
                   <Shuffle className="h-3.5 w-3.5" />
@@ -434,22 +456,9 @@ export const SearchAndPlaylistPanel: React.FC<SearchAndPlaylistPanelProps> = ({
                 </button>
               </div>
 
-              <div className="flex items-center gap-2.5">
-                {batchFeedback && (
-                  <span className="text-xs font-medium text-emerald-300">{batchFeedback}</span>
-                )}
-                <label className="inline-flex cursor-pointer select-none items-center gap-1.5 text-xs text-slate-300 hover:text-white">
-                  <input
-                    type="checkbox"
-                    checked={replaceQueueOnBatch}
-                    onChange={(e) => setReplaceQueueOnBatch(e.target.checked)}
-                    className={`h-3.5 w-3.5 rounded border-white/20 bg-slate-900 ${
-                      isRose ? 'accent-rose-500' : 'accent-emerald-500'
-                    }`}
-                  />
-                  替换当前队列
-                </label>
-              </div>
+              {playlistFeedback && (
+                <span className="text-xs font-medium text-emerald-300">{playlistFeedback}</span>
+              )}
             </div>
           )}
 
@@ -634,6 +643,7 @@ export const SearchAndPlaylistPanel: React.FC<SearchAndPlaylistPanelProps> = ({
             error: playlistsError,
             onSelectItem: handleSelectPlaylist,
             accentClass: 'emerald',
+            playlistSource: 'qq',
           })}
         </div>
       ) : (
@@ -656,6 +666,7 @@ export const SearchAndPlaylistPanel: React.FC<SearchAndPlaylistPanelProps> = ({
             error: neteasePlaylistsError,
             onSelectItem: handleSelectNeteasePlaylist,
             accentClass: 'rose',
+            playlistSource: 'netease',
           })}
         </div>
       )}

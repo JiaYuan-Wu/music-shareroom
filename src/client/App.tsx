@@ -177,6 +177,8 @@ export default function App() {
   const {
     playback,
     queue,
+    playlistQueue,
+    activePlaylistQueueId,
     recommendQueue,
     history,
     playMode,
@@ -188,7 +190,8 @@ export default function App() {
     lastError,
     clearError,
     enqueue,
-    enqueueBatch,
+    enqueuePlaylistGroup,
+    removePlaylistGroup,
     play,
     pause,
     seek,
@@ -800,7 +803,7 @@ export default function App() {
               neteaseSessionToken={neteaseSessionToken}
               neteaseAuthStatus={neteaseAuth}
               onEnqueue={enqueue}
-              onEnqueueBatch={enqueueBatch}
+              onEnqueuePlaylistGroup={enqueuePlaylistGroup}
               onOpenAuthModal={() => setIsAuthModalOpen(true)}
               onOpenNeteaseAuthModal={() => setIsNeteaseAuthModalOpen(true)}
             />
@@ -809,11 +812,14 @@ export default function App() {
             <div className="flex min-h-0 flex-1 flex-col">
               <QueuePanel
                 queue={queue}
+                playlistQueue={playlistQueue}
+                activePlaylistQueueId={activePlaylistQueueId}
                 recommendQueue={recommendQueue}
                 history={history}
                 currentItem={playback.currentItem}
                 autoRecommend={autoRecommend}
                 onRemove={removeQueueItem}
+                onRemovePlaylistGroup={removePlaylistGroup}
                 onNext={next}
                 onRequeueHistory={requeueHistory}
                 onAddToPlaylist={handleRequestAddToPlaylist}
@@ -839,11 +845,14 @@ export default function App() {
           {mobileTab === 'queue' ? (
             <QueuePanel
               queue={queue}
+              playlistQueue={playlistQueue}
+              activePlaylistQueueId={activePlaylistQueueId}
               recommendQueue={recommendQueue}
               history={history}
               currentItem={playback.currentItem}
               autoRecommend={autoRecommend}
               onRemove={removeQueueItem}
+              onRemovePlaylistGroup={removePlaylistGroup}
               onNext={next}
               onRequeueHistory={requeueHistory}
               onAddToPlaylist={handleRequestAddToPlaylist}
@@ -868,7 +877,7 @@ export default function App() {
               activeTab={searchTabForMobile}
               onTabChange={(t) => setMobileTab(t)}
               onEnqueue={enqueue}
-              onEnqueueBatch={enqueueBatch}
+              onEnqueuePlaylistGroup={enqueuePlaylistGroup}
               onOpenAuthModal={() => setIsAuthModalOpen(true)}
               onOpenNeteaseAuthModal={() => setIsNeteaseAuthModalOpen(true)}
               hideTabHeader

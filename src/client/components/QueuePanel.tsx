@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import {
+  ChevronDown,
+  ChevronRight,
   Heart,
   History,
   ListMusic,
@@ -12,15 +14,18 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import type { QueueItem, Track } from '../../shared/types';
+import type { PlaylistQueueItem, QueueItem, Track } from '../../shared/types';
 
 export interface QueuePanelProps {
   queue: QueueItem[];
+  playlistQueue?: PlaylistQueueItem[];
+  activePlaylistQueueId?: string | null;
   recommendQueue?: QueueItem[];
   history?: QueueItem[];
   currentItem: QueueItem | null;
   autoRecommend?: boolean;
   onRemove: (queueId: string) => void;
+  onRemovePlaylistGroup?: (playlistQueueId: string) => void;
   onNext: () => void;
   onRequeueHistory?: (queueId: string, playNext?: boolean) => void;
   onAddToPlaylist?: (track: Track) => void;
@@ -40,11 +45,14 @@ function formatDuration(sec: number): string {
 
 export const QueuePanel: React.FC<QueuePanelProps> = ({
   queue,
+  playlistQueue = [],
+  activePlaylistQueueId = null,
   recommendQueue = [],
   history = [],
   currentItem,
   autoRecommend = false,
   onRemove,
+  onRemovePlaylistGroup,
   onNext,
   onRequeueHistory,
   onAddToPlaylist,
@@ -53,6 +61,21 @@ export const QueuePanel: React.FC<QueuePanelProps> = ({
   onRefreshRecommend,
 }) => {
   const [activeTab, setActiveTab] = useState<QueueTab>('queue');
+  const [expandedPlaylistIds, setExpandedPlaylistIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+
+  const togglePlaylistExpanded = (playlistQueueId: string) => {
+    setExpandedPlaylistIds((current) => {
+      const next = new Set(current);
+      if (next.has(playlistQueueId)) {
+        next.delete(playlistQueueId);
+      } else {
+        next.add(playlistQueueId);
+      }
+      return next;
+    });
+  };
 
   return (
     <section className="flex h-full min-h-0 flex-col rounded-2xl border border-white/10 bg-slate-900/65 p-4 shadow-xl shadow-black/30 backdrop-blur-xl">
@@ -226,6 +249,108 @@ export const QueuePanel: React.FC<QueuePanelProps> = ({
               </ul>
             )}
           </div>
+
+          {/* Shared playlist groups sit between manual singles and recommendations. */}
+          {playlistQueue.length > 0 && (
+            <div className="border-t border-white/10 pt-3">
+              <div className="mb-2 flex items-center justify-between">
+                <h3 className="text-xs font-semibold text-slate-300">房间共享歌单组</h3>
+                <span className="font-mono text-[11px] text-slate-500">
+                  {playlistQueue.length} 组
+                </span>
+              </div>
+              <ul className="flex flex-col gap-2">
+                {playlistQueue.map((playlist, idx) => {
+                  const expanded = expandedPlaylistIds.has(playlist.playlistQueueId);
+                  const active = activePlaylistQueueId === playlist.playlistQueueId;
+                  return (
+                    <li
+                      key={playlist.playlistQueueId}
+                      className="overflow-hidden rounded-xl border border-violet-400/20 bg-slate-950/45"
+                    >
+                      <div className="flex items-center gap-2 p-2.5">
+                        <span className="w-5 shrink-0 text-center font-mono text-xs text-violet-300/80">
+                          {idx + 1}
+                        </span>
+                        <button
+                          type="button"
+                          aria-expanded={expanded}
+                          onClick={() => togglePlaylistExpanded(playlist.playlistQueueId)}
+                          className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                        >
+                          {playlist.coverUrl ? (
+                            <img
+                              src={playlist.coverUrl}
+                              alt={playlist.playlistTitle}
+                              className="h-10 w-10 shrink-0 rounded-lg object-cover ring-1 ring-white/10"
+                            />
+                          ) : (
+                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-violet-500/10 text-violet-300">
+                              <ListMusic className="h-4 w-4" />
+                            </div>
+                          )}
+                          <span className="min-w-0 flex-1">
+                            <span className="flex items-center gap-1.5">
+                              <span className="truncate text-sm font-medium text-slate-100">
+                                {playlist.playlistTitle}
+                              </span>
+                              {active && (
+                                <span className="shrink-0 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
+                                  播放中
+                                </span>
+                              )}
+                            </span>
+                            <span className="mt-0.5 block truncate text-xs text-slate-400">
+                              {playlist.playlistSource === 'netease' ? '网易云' : 'QQ'} ·{' '}
+                              {playlist.tracks.length} 首 ·{' '}
+                              {playlist.playbackMode === 'shuffle' ? '随机' : '顺序'} ·{' '}
+                              {playlist.addedBy}
+                            </span>
+                          </span>
+                          {expanded ? (
+                            <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
+                          ) : (
+                            <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+                          )}
+                        </button>
+                        {onRemovePlaylistGroup && (
+                          <button
+                            type="button"
+                            onClick={() => onRemovePlaylistGroup(playlist.playlistQueueId)}
+                            aria-label={`移除歌单组 ${playlist.playlistTitle}`}
+                            title="移除歌单组"
+                            className="shrink-0 rounded-xl p-1.5 text-slate-400 transition hover:bg-rose-500/15 hover:text-rose-400"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
+                      </div>
+                      {expanded && (
+                        <ul className="mx-2 mb-2 flex max-h-48 flex-col gap-1 overflow-y-auto rounded-lg border border-white/5 bg-black/15 p-1.5">
+                          {playlist.tracks.map((track, trackIndex) => (
+                            <li
+                              key={`${track.source}-${track.mid}-${trackIndex}`}
+                              className="flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-xs"
+                            >
+                              <span className="w-5 shrink-0 text-right font-mono text-slate-500">
+                                {trackIndex + 1}
+                              </span>
+                              <span className="min-w-0 flex-1 truncate text-slate-200">
+                                {track.title}
+                              </span>
+                              <span className="max-w-[40%] shrink-0 truncate text-slate-500">
+                                {track.artist}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
 
           {/* Recommend Queue Section */}
           {(autoRecommend || recommendQueue.length > 0) && (

@@ -1,5 +1,11 @@
 # SESSION_LOG — 跨 Agent 开发与交接流水账
 
+## 2026-12-02 14:49 | Agent: Sub-Agent (T29) | 归档 将歌单整单播放改为可展开的房间共享分组
+- **改动摘要**：交付文件 `src/client/hooks/useRoomSync.ts, src/client/components/SearchAndPlaylistPanel.tsx, src/client/components/QueuePanel.tsx, src/client/App.tsx, tests/clientSync.test.ts`；对外接口：useRoomSync 暴露 playlistQueue、activePlaylistQueueId、enqueuePlaylistGroup(playlist, tracks, playbackMode) 与 removePlaylistGroup(playlistQueueId)，移除 enqueueBatch；歌单详情用一次 ENQUEUE_PLAYLIST_GROUP 添加 QQ/网易云整单，QueuePanel 在单曲与推荐之间展示可展开歌单组并支持同步移除，桌面和移动路径均已接线。
+- **交接与坑点备注**：本任务遵循 Role-B 白名单，未改 context、server、shared types 或依赖。可视浏览器因页面启动崩溃不可用；用 NODE_ENV=test 本地 WebSocket 对整单分组加入、普通队列数量保持及分组移除做了实时验收。
+- **验证结果**：门禁 3 白名单与门禁 4 erify_cmd 实测通过，已 Squash 合并至 `main`。
+- **遗留 / 下一步**：主会话 collect T29；浏览器恢复可用后补做 QQ/网易云歌单组展开与移动布局视觉验收。
+
 ## 2026-12-02 14:26 | 主会话 | 首次公网部署（WorkBuddy 发布应用）
 - **改动摘要**：以 `http-service` 方式把项目发布到公网，分享链接 `https://music-shareroom.app.workbuddy.host/?sharecode=J2USJRIN4R`；沙箱内 `installCmd = npm install --include=dev`，`startCmd = mkdir -p dist/client && cp -r webassets/. dist/client/ && npm start`。
 - **交接与坑点备注**：发布工具上传源码时排除 `dist/`、`node_modules/`、`.git/`，所以前端产物必须在部署前本地 `npm run build:client` 后复制到 `webassets/` 随源码上传；`webassets/` 是部署专用的临时目录，用完即删，不纳入 Git。客户端 WS 地址取自 `window.location.host`，公网 https 自动走 `wss`，无需改代码。

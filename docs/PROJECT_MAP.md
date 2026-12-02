@@ -47,6 +47,7 @@
 | 2026-12-02 | `T26` | `src/client/components/PlayerBar.tsx` | PlayerBar (auto-skip unplayable 404 tracks with banner notice) |
 | 2026-12-02 | `T27` | `src/client/hooks/useRoomSync.ts, tests/clientSync.test.ts` | useRoomSync.trackEnded(queueId) queues a TRACK_ENDED message until the current room WebSocket is open, then sends it once. |
 | 2026-12-02 | `T28` | `src/shared/types.ts, src/server/roomManager.ts, src/server/wsHub.ts, tests/roomManager.test.ts, docs/tasks/T28-playlist-group-server.md` | 新增 PlaylistQueueItem、RoomSnapshot.playlistQueue/activePlaylistQueueId、ENQUEUE_PLAYLIST_GROUP/REMOVE_PLAYLIST_GROUP、RoomManager.enqueuePlaylistGroup()/removePlaylistGroup()；移除服务端 ENQUEUE_BATCH/enqueueBatch。 |
+| 2026-12-02 | `T29` | `src/client/hooks/useRoomSync.ts, src/client/components/SearchAndPlaylistPanel.tsx, src/client/components/QueuePanel.tsx, src/client/App.tsx, tests/clientSync.test.ts` | useRoomSync 暴露 playlistQueue、activePlaylistQueueId、enqueuePlaylistGroup(playlist, tracks, playbackMode) 与 removePlaylistGroup(playlistQueueId)，移除 enqueueBatch；歌单详情用一次 ENQUEUE_PLAYLIST_GROUP 添加 QQ/网易云整单，QueuePanel 在单曲与推荐之间展示可展开歌单组并支持同步移除，桌面和移动路径均已接线。 |
 <!-- MAP-TABLE-END -->
 
 ## 三、关键约定

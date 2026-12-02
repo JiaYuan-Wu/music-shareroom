@@ -1,11 +1,21 @@
+import React from 'react';
 import { describe, expect, it } from 'vitest';
-import type { AudioEffectPreset, PlaybackState, QueueItem, Track } from '../src/shared/types';
+import type {
+  AudioEffectPreset,
+  PlaybackState,
+  PlaylistDescriptor,
+  PlaylistQueueItem,
+  QueueItem,
+  RoomSnapshot,
+  Track,
+} from '../src/shared/types';
 import {
   computeTargetPositionSec,
   flushPendingTrackEndedMessage,
   parseRoomIdFromPath,
   sendOrQueueTrackEndedMessage,
   shouldSeekCorrection,
+  useRoomSync,
   type PendingTrackEndedMessage,
   type TrackEndedSocket,
 } from '../src/client/hooks/useRoomSync';
@@ -29,6 +39,154 @@ function makeQueueItem(durationSec: number): QueueItem {
       source: 'mock',
     },
   };
+}
+
+interface HookCell {
+  initialized: boolean;
+  value?: unknown;
+  deps?: readonly unknown[];
+  cleanup?: () => void;
+}
+
+interface TestHookDispatcher {
+  useState<S>(initialState: S | (() => S)): [S, (action: S | ((previous: S) => S)) => void];
+  useRef<T>(initialValue: T): { current: T };
+  useCallback<T extends (...args: any[]) => any>(callback: T, deps: readonly unknown[]): T;
+  useEffect(effect: () => void | (() => void), deps?: readonly unknown[]): void;
+}
+
+class HookTestWebSocket {
+  static OPEN = 1;
+  static instances: HookTestWebSocket[] = [];
+
+  readyState = 0;
+  sent: string[] = [];
+  onopen: (() => void) | null = null;
+  onmessage: ((event: { data: string }) => void) | null = null;
+  onclose: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+
+  constructor(readonly url: string) {
+    HookTestWebSocket.instances.push(this);
+  }
+
+  send(data: string): void {
+    this.sent.push(data);
+  }
+
+  close(): void {
+    this.readyState = 3;
+  }
+
+  open(): void {
+    this.readyState = HookTestWebSocket.OPEN;
+    this.onopen?.();
+  }
+}
+
+function createHookHarness(roomId: string, nickname: string) {
+  const cells: HookCell[] = [];
+  let cursor = 0;
+
+  const dispatcher: TestHookDispatcher = {
+    useState<S>(initialState: S | (() => S)) {
+      const index = cursor++;
+      const cell = (cells[index] ??= { initialized: false });
+      if (!cell.initialized) {
+        cell.value =
+          typeof initialState === 'function'
+            ? (initialState as () => S)()
+            : initialState;
+        cell.initialized = true;
+      }
+      const setState = (action: S | ((previous: S) => S)) => {
+        const current = cell.value as S;
+        cell.value =
+          typeof action === 'function'
+            ? (action as (previous: S) => S)(current)
+            : action;
+      };
+      return [cell.value as S, setState];
+    },
+    useRef<T>(initialValue: T) {
+      const index = cursor++;
+      const cell = (cells[index] ??= { initialized: false });
+      if (!cell.initialized) {
+        cell.value = { current: initialValue };
+        cell.initialized = true;
+      }
+      return cell.value as { current: T };
+    },
+    useCallback<T extends (...args: any[]) => any>(callback: T) {
+      cursor++;
+      return callback;
+    },
+    useEffect(effect, deps) {
+      const index = cursor++;
+      const cell = (cells[index] ??= { initialized: false });
+      const changed =
+        !cell.initialized ||
+        !deps ||
+        !cell.deps ||
+        deps.length !== cell.deps.length ||
+        deps.some((dep, depIndex) => !Object.is(dep, cell.deps?.[depIndex]));
+      if (!changed) return;
+      cell.cleanup?.();
+      const cleanup = effect();
+      cell.cleanup = typeof cleanup === 'function' ? cleanup : undefined;
+      cell.deps = deps;
+      cell.initialized = true;
+    },
+  };
+
+  const internals = (
+    React as unknown as {
+      __SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED: {
+        ReactCurrentDispatcher: { current: TestHookDispatcher | null };
+      };
+    }
+  ).__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED;
+  const previousDispatcher = internals.ReactCurrentDispatcher.current;
+  const previousWindow = globalThis.window;
+  const previousWebSocket = globalThis.WebSocket;
+  const fakeWindow = {
+    location: { protocol: 'http:', host: 'localhost:3000' },
+    localStorage: { setItem: () => undefined },
+    setTimeout: () => 1,
+    clearTimeout: () => undefined,
+    setInterval: () => 1,
+    clearInterval: () => undefined,
+  };
+
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: fakeWindow as unknown as Window,
+  });
+  Object.defineProperty(globalThis, 'WebSocket', {
+    configurable: true,
+    value: HookTestWebSocket as unknown as typeof WebSocket,
+  });
+  HookTestWebSocket.instances = [];
+  internals.ReactCurrentDispatcher.current = dispatcher;
+
+  const render = () => {
+    cursor = 0;
+    return useRoomSync({ roomId, nickname });
+  };
+  const cleanup = () => {
+    for (const cell of cells) cell?.cleanup?.();
+    internals.ReactCurrentDispatcher.current = previousDispatcher;
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: previousWindow,
+    });
+    Object.defineProperty(globalThis, 'WebSocket', {
+      configurable: true,
+      value: previousWebSocket,
+    });
+  };
+
+  return { render, cleanup };
 }
 
 describe('clientSync clock & seek helpers', () => {
@@ -118,6 +276,111 @@ describe('clientSync clock & seek helpers', () => {
     expect(parseRoomIdFromPath('/')).toBe('main');
     expect(parseRoomIdFromPath('/room/jazz-lounge')).toBe('jazz-lounge');
     expect(parseRoomIdFromPath('/room/%E5%A4%9C%E6%9B%B2/')).toBe('夜曲');
+  });
+});
+
+describe('useRoomSync playlist groups', () => {
+  it('emits one group message per enqueue and tracks shared group snapshots/removal', () => {
+    const descriptor: PlaylistDescriptor = {
+      playlistId: 'playlist-42',
+      playlistTitle: 'Road Songs',
+      playlistSource: 'qq',
+      coverUrl: 'https://example.test/cover.jpg',
+    };
+    const tracks: Track[] = [
+      { ...makeQueueItem(180).track, mid: 'track-1', title: 'First' },
+      { ...makeQueueItem(200).track, mid: 'track-2', title: 'Second' },
+    ];
+    const playlistGroup: PlaylistQueueItem = {
+      ...descriptor,
+      playlistQueueId: 'group-1',
+      tracks,
+      playbackMode: 'shuffle',
+      playbackOrder: [1, 0],
+      nextTrackIndex: 1,
+      addedBy: 'Tester',
+      addedAt: 1234,
+    };
+    const baseSnapshot: RoomSnapshot = {
+      roomId: 'main',
+      playback: {
+        status: 'idle',
+        currentItem: null,
+        playUrl: null,
+        positionSec: 0,
+        updatedAt: 0,
+      },
+      queue: [],
+      playlistQueue: [],
+      activePlaylistQueueId: null,
+      recommendQueue: [],
+      history: [],
+      playMode: 'sequence',
+      autoRecommend: false,
+      chatMessages: [],
+      members: [],
+      serverTime: 1000,
+    };
+    const harness = createHookHarness('main', 'Tester');
+
+    try {
+      let result = harness.render();
+      expect(result.playlistQueue).toEqual([]);
+      expect(result.activePlaylistQueueId).toBeNull();
+
+      const socket = HookTestWebSocket.instances[0];
+      expect(socket).toBeDefined();
+      socket.open();
+      socket.sent = [];
+
+      result.enqueuePlaylistGroup(descriptor, tracks, 'sequence');
+      result.enqueuePlaylistGroup(descriptor, tracks, 'shuffle');
+      expect(socket.sent.map((message) => JSON.parse(message))).toEqual([
+        {
+          type: 'ENQUEUE_PLAYLIST_GROUP',
+          payload: { ...descriptor, tracks, playbackMode: 'sequence' },
+        },
+        {
+          type: 'ENQUEUE_PLAYLIST_GROUP',
+          payload: { ...descriptor, tracks, playbackMode: 'shuffle' },
+        },
+      ]);
+      expect(socket.sent).toHaveLength(2);
+      expect(socket.sent.some((message) => message.includes('ENQUEUE_BATCH'))).toBe(false);
+
+      result.removePlaylistGroup(playlistGroup.playlistQueueId);
+      expect(JSON.parse(socket.sent[2])).toEqual({
+        type: 'REMOVE_PLAYLIST_GROUP',
+        payload: { playlistQueueId: playlistGroup.playlistQueueId },
+      });
+
+      socket.onmessage?.({
+        data: JSON.stringify({
+          type: 'ROOM_SNAPSHOT',
+          payload: {
+            ...baseSnapshot,
+            playlistQueue: [playlistGroup],
+            activePlaylistQueueId: playlistGroup.playlistQueueId,
+          },
+        }),
+      });
+      result = harness.render();
+      expect(result.playlistQueue).toEqual([playlistGroup]);
+      expect(result.activePlaylistQueueId).toBe(playlistGroup.playlistQueueId);
+
+      socket.onmessage?.({
+        data: JSON.stringify({
+          type: 'ROOM_SNAPSHOT',
+          payload: baseSnapshot,
+        }),
+      });
+      result = harness.render();
+      expect(result.playlistQueue).toEqual([]);
+      expect(result.activePlaylistQueueId).toBeNull();
+      expect(result.queue).toEqual([]);
+    } finally {
+      harness.cleanup();
+    }
   });
 });
 

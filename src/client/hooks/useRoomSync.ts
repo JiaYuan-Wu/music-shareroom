@@ -2,6 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   ChatMessage,
   ErrorCode,
+  PlaylistDescriptor,
+  PlaylistPlaybackMode,
+  PlaylistQueueItem,
   PlaybackState,
   PlayMode,
   QueueItem,
@@ -177,6 +180,8 @@ export interface UseRoomSyncResult {
   roomId: string;
   playback: PlaybackState;
   queue: QueueItem[];
+  playlistQueue: PlaylistQueueItem[];
+  activePlaylistQueueId: string | null;
   recommendQueue: QueueItem[];
   history: QueueItem[];
   playMode: PlayMode;
@@ -188,7 +193,12 @@ export interface UseRoomSyncResult {
   lastError: RoomError | null;
   clearError: () => void;
   enqueue: (track: Track, playNext?: boolean) => void;
-  enqueueBatch: (tracks: Track[], options?: { shuffle?: boolean; replaceQueue?: boolean }) => void;
+  enqueuePlaylistGroup: (
+    playlist: PlaylistDescriptor,
+    tracks: Track[],
+    playbackMode: PlaylistPlaybackMode,
+  ) => void;
+  removePlaylistGroup: (playlistQueueId: string) => void;
   play: () => void;
   pause: () => void;
   seek: (positionSec: number) => void;
@@ -207,6 +217,8 @@ export interface UseRoomSyncResult {
 export function useRoomSync({ roomId, nickname }: UseRoomSyncOptions): UseRoomSyncResult {
   const [playback, setPlayback] = useState<PlaybackState>(DEFAULT_IDLE_PLAYBACK);
   const [queue, setQueue] = useState<QueueItem[]>([]);
+  const [playlistQueue, setPlaylistQueue] = useState<PlaylistQueueItem[]>([]);
+  const [activePlaylistQueueId, setActivePlaylistQueueId] = useState<string | null>(null);
   const [recommendQueue, setRecommendQueue] = useState<QueueItem[]>([]);
   const [history, setHistory] = useState<QueueItem[]>([]);
   const [playMode, setPlayModeState] = useState<PlayMode>('sequence');
@@ -304,6 +316,8 @@ export function useRoomSync({ roomId, nickname }: UseRoomSyncOptions): UseRoomSy
             const snap = msg.payload;
             setPlayback(snap.playback);
             setQueue(snap.queue);
+            setPlaylistQueue(Array.isArray(snap.playlistQueue) ? snap.playlistQueue : []);
+            setActivePlaylistQueueId(snap.activePlaylistQueueId ?? null);
             setRecommendQueue(Array.isArray(snap.recommendQueue) ? snap.recommendQueue : []);
             setHistory(Array.isArray(snap.history) ? snap.history : []);
             setPlayModeState(snap.playMode === 'single_loop' ? 'single_loop' : 'sequence');
@@ -396,17 +410,28 @@ export function useRoomSync({ roomId, nickname }: UseRoomSyncOptions): UseRoomSy
     [sendMessage],
   );
 
-  const enqueueBatch = useCallback(
-    (tracks: Track[], options?: { shuffle?: boolean; replaceQueue?: boolean }) => {
+  const enqueuePlaylistGroup = useCallback(
+    (
+      playlist: PlaylistDescriptor,
+      tracks: Track[],
+      playbackMode: PlaylistPlaybackMode,
+    ) => {
       if (tracks.length === 0) return;
       sendMessage({
-        type: 'ENQUEUE_BATCH',
+        type: 'ENQUEUE_PLAYLIST_GROUP',
         payload: {
+          ...playlist,
           tracks,
-          shuffle: options?.shuffle,
-          replaceQueue: options?.replaceQueue,
+          playbackMode,
         },
       });
+    },
+    [sendMessage],
+  );
+
+  const removePlaylistGroup = useCallback(
+    (playlistQueueId: string) => {
+      sendMessage({ type: 'REMOVE_PLAYLIST_GROUP', payload: { playlistQueueId } });
     },
     [sendMessage],
   );
@@ -497,6 +522,8 @@ export function useRoomSync({ roomId, nickname }: UseRoomSyncOptions): UseRoomSy
     roomId,
     playback,
     queue,
+    playlistQueue,
+    activePlaylistQueueId,
     recommendQueue,
     history,
     playMode,
@@ -508,7 +535,8 @@ export function useRoomSync({ roomId, nickname }: UseRoomSyncOptions): UseRoomSy
     lastError,
     clearError,
     enqueue,
-    enqueueBatch,
+    enqueuePlaylistGroup,
+    removePlaylistGroup,
     play,
     pause,
     seek,
