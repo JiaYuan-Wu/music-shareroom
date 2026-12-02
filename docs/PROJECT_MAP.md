@@ -42,6 +42,7 @@
 | 2026-12-02 | `T21` | `src/client/App.tsx, src/client/components/LyricsBackground.tsx` | LyricsBackground (文档流独立半透明歌词带，保留 parseLrc 与 findActiveLyricIndex 签名) |
 | 2026-12-02 | `T22` | `src/server/roomManager.ts, tests/roomManager.test.ts` | RoomManager(options?: { historyPersistPath?: string \| null; statePersistPath?: string \| null }) |
 | 2026-12-02 | `T23` | `src/shared/types.ts, src/server/roomManager.ts, src/server/wsHub.ts, src/client/hooks/useRoomSync.ts, src/client/components/SearchAndPlaylistPanel.tsx, src/client/App.tsx, tests/roomManager.test.ts` | RoomManager.enqueueBatch, WsClientMessage.ENQUEUE_BATCH, useRoomSync.enqueueBatch, SearchAndPlaylistPanelProps.onEnqueueBatch |
+| 2026-12-02 | `T24` | `src/client/hooks/useAudioEffects.ts, src/client/components/PlayerBar.tsx` | useAudioEffects, PlayerBar (with quality fallback & AudioContext auto-resume) |
 <!-- MAP-TABLE-END -->
 
 ## 三、关键约定

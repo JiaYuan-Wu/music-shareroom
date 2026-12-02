@@ -120,6 +120,12 @@ export function useAudioEffects(
     const audio = audioRef.current;
     if (!audio) return;
 
+    // 默认原声（flat）且尚未挂载 AudioContext 时，保持 <audio> 原生直出，
+    // 避免浏览器在未交互前将 AudioContext 置为 suspended 导致“正在播放却无声”。
+    if (!audioGraphMap.has(audio) && preset === 'flat') {
+      return;
+    }
+
     const nodes = ensureAudioGraph(audio);
     if (!nodes) return;
 
@@ -137,8 +143,12 @@ export function useAudioEffects(
     const audio = audioRef.current;
     if (!audio) return;
 
-    const handlePlay = () => {
-      const nodes = ensureAudioGraph(audio);
+    const syncAndResume = () => {
+      const existing = audioGraphMap.get(audio);
+      if (!existing && presetRef.current === 'flat') {
+        return;
+      }
+      const nodes = existing ?? ensureAudioGraph(audio);
       if (!nodes) return;
       const config = AUDIO_EFFECT_PRESETS[presetRef.current] ?? AUDIO_EFFECT_PRESETS.flat;
       nodes.lowFilter.gain.value = config.lowGainDb;
@@ -149,9 +159,15 @@ export function useAudioEffects(
       }
     };
 
-    audio.addEventListener('play', handlePlay);
+    audio.addEventListener('play', syncAndResume);
+    audio.addEventListener('playing', syncAndResume);
+    window.addEventListener('pointerdown', syncAndResume, { passive: true });
+    window.addEventListener('keydown', syncAndResume, { passive: true });
     return () => {
-      audio.removeEventListener('play', handlePlay);
+      audio.removeEventListener('play', syncAndResume);
+      audio.removeEventListener('playing', syncAndResume);
+      window.removeEventListener('pointerdown', syncAndResume);
+      window.removeEventListener('keydown', syncAndResume);
     };
   }, [audioRef]);
 }

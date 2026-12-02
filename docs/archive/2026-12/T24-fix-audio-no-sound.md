@@ -2,7 +2,7 @@
 task_id: T24
 title: 修复正在播放无声与切换音质无声问题
 wave: 1
-status: READY
+status: ARCHIVED
 branch: fix/T24-audio-no-sound
 ---
 
@@ -42,14 +42,17 @@ branch: fix/T24-audio-no-sound
 <!-- HANDOVER-START -->
 ```json
 {
-  "status": "PENDING",
-  "mve_passed": false,
-  "delivered_files": [],
-  "public_interface": "",
-  "mve_evidence": "",
+  "status": "READY_FOR_MERGE",
+  "mve_passed": true,
+  "delivered_files": [
+    "src/client/hooks/useAudioEffects.ts",
+    "src/client/components/PlayerBar.tsx"
+  ],
+  "public_interface": "useAudioEffects, PlayerBar (with quality fallback & AudioContext auto-resume)",
+  "mve_evidence": "npm.cmd run build:client && npx.cmd vitest run (79/79 passed) && npx.cmd tsc --noEmit (0 errors)",
   "blockers": "",
-  "next_action": "",
-  "context_notes": ""
+  "next_action": "orchestrate.ps1 collect T24",
+  "context_notes": "默认原声不提前挂载 AudioContext 避免未交互前挂起无声；切音质在 loadedmetadata/canplay 后定位续播，高音质失败自动降级 standard。"
 }
 ```
 <!-- HANDOVER-END -->

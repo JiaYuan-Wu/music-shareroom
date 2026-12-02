@@ -148,12 +148,14 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   onTimeUpdate,
 }) => {
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const pendingSeekSecRef = useRef<number | null>(null);
   const [displaySec, setDisplaySec] = useState<number>(0);
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [dragSec, setDragSec] = useState<number>(0);
   const [autoplayBlocked, setAutoplayBlocked] = useState<boolean>(false);
   const [volume, setVolume] = useState<number>(getInitialVolume);
   const [muted, setMuted] = useState<boolean>(getInitialMuted);
+  const [fallbackKey, setFallbackKey] = useState<string | null>(null);
 
   useAudioEffects(audioRef, audioEffect);
 
@@ -175,6 +177,9 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   const currentItem = playback.currentItem;
   const track = currentItem?.track ?? null;
   const durationSec = track?.durationSec ?? 0;
+  const currentQualityKey = track ? `${track.mid}:${audioQuality}` : '';
+  const effectiveQuality: AudioQuality =
+    fallbackKey && fallbackKey === currentQualityKey ? 'standard' : audioQuality;
 
   const streamUrl = useMemo(
     () =>
@@ -184,9 +189,9 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
           qqSessionToken: sessionToken,
           neteaseSessionToken,
         },
-        audioQuality,
+        effectiveQuality,
       ),
-    [track, sessionToken, neteaseSessionToken, audioQuality],
+    [track, sessionToken, neteaseSessionToken, effectiveQuality],
   );
 
   // Sync audio element with server playback state
@@ -195,8 +200,10 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
     if (!audio) return;
 
     if (!currentItem || playback.status === 'idle' || !streamUrl) {
+      pendingSeekSecRef.current = null;
       audio.pause();
       audio.removeAttribute('src');
+      audio.removeAttribute('data-stream-url');
       audio.load();
       setDisplaySec(0);
       setAutoplayBlocked(false);
@@ -208,14 +215,22 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
       setDisplaySec(targetSec);
     }
 
-    if (audio.getAttribute('data-stream-url') !== streamUrl) {
+    const sourceChanged = audio.getAttribute('data-stream-url') !== streamUrl;
+    if (sourceChanged) {
+      pendingSeekSecRef.current = targetSec;
       audio.setAttribute('data-stream-url', streamUrl);
       audio.src = streamUrl;
+      audio.volume = clampVolume(volume);
+      audio.muted = muted;
       audio.load();
     }
 
     const applySeek = () => {
-      if (durationSec > 0 && shouldSeekCorrection(audio.currentTime || 0, targetSec, 2)) {
+      if (
+        !sourceChanged &&
+        durationSec > 0 &&
+        shouldSeekCorrection(audio.currentTime || 0, targetSec, 2)
+      ) {
         try {
           audio.currentTime = targetSec;
         } catch {
@@ -234,9 +249,10 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
           })
           .catch((err: unknown) => {
             const name = err instanceof Error ? err.name : '';
-            if (name === 'NotAllowedError' || name === 'AbortError' || true) {
-              setAutoplayBlocked(true);
+            if (name === 'AbortError') {
+              return;
             }
+            setAutoplayBlocked(true);
           });
       }
     } else {
@@ -251,6 +267,8 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
     currentItem,
     durationSec,
     isDragging,
+    volume,
+    muted,
   ]);
 
   // Periodic drift correction & progress display tick
@@ -322,13 +340,47 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   const handleLoadedMetadata = () => {
     const audio = audioRef.current;
     if (!audio || !currentItem) return;
-    const targetSec = computeTargetPositionSec(playback, serverTimeOffsetMs, Date.now());
+    audio.volume = clampVolume(volume);
+    audio.muted = muted;
+
+    const targetSec =
+      pendingSeekSecRef.current !== null
+        ? pendingSeekSecRef.current
+        : computeTargetPositionSec(playback, serverTimeOffsetMs, Date.now());
+    pendingSeekSecRef.current = null;
+
     if (durationSec > 0 && shouldSeekCorrection(audio.currentTime, targetSec, 2)) {
       try {
         audio.currentTime = targetSec;
       } catch {
         // Ignore
       }
+    }
+  };
+
+  const handleCanPlay = () => {
+    const audio = audioRef.current;
+    if (!audio || !currentItem) return;
+    audio.volume = clampVolume(volume);
+    audio.muted = muted;
+    if (playback.status === 'playing' && audio.paused) {
+      audio
+        .play()
+        .then(() => {
+          setAutoplayBlocked(false);
+        })
+        .catch((err: unknown) => {
+          const name = err instanceof Error ? err.name : '';
+          if (name !== 'AbortError') {
+            setAutoplayBlocked(true);
+          }
+        });
+    }
+  };
+
+  const handleAudioError = () => {
+    if (track && audioQuality !== 'standard' && fallbackKey !== currentQualityKey) {
+      setFallbackKey(currentQualityKey);
     }
   };
 
@@ -378,6 +430,8 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
         ref={audioRef}
         preload="auto"
         onLoadedMetadata={handleLoadedMetadata}
+        onCanPlay={handleCanPlay}
+        onError={handleAudioError}
         onTimeUpdate={handleAudioTimeUpdate}
         onEnded={handleEnded}
       />
