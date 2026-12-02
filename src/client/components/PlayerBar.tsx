@@ -252,6 +252,15 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
             if (name === 'AbortError') {
               return;
             }
+            if (
+              name === 'NotSupportedError' &&
+              track &&
+              audioQuality !== 'standard' &&
+              fallbackKey !== currentQualityKey
+            ) {
+              setFallbackKey(currentQualityKey);
+              return;
+            }
             setAutoplayBlocked(true);
           });
       }
@@ -319,6 +328,13 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   const handleUnlockAutoplay = () => {
     const audio = audioRef.current;
     if (!audio || !currentItem) return;
+    if (audio.error || !audio.currentSrc) {
+      if (track && audioQuality !== 'standard' && fallbackKey !== currentQualityKey) {
+        setFallbackKey(currentQualityKey);
+        return;
+      }
+      audio.load();
+    }
     const targetSec = computeTargetPositionSec(playback, serverTimeOffsetMs, Date.now());
     try {
       if (durationSec > 0) {
@@ -332,7 +348,17 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
       .then(() => {
         setAutoplayBlocked(false);
       })
-      .catch(() => {
+      .catch((err: unknown) => {
+        const name = err instanceof Error ? err.name : '';
+        if (
+          name === 'NotSupportedError' &&
+          track &&
+          audioQuality !== 'standard' &&
+          fallbackKey !== currentQualityKey
+        ) {
+          setFallbackKey(currentQualityKey);
+          return;
+        }
         setAutoplayBlocked(true);
       });
   };
@@ -371,9 +397,19 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
         })
         .catch((err: unknown) => {
           const name = err instanceof Error ? err.name : '';
-          if (name !== 'AbortError') {
-            setAutoplayBlocked(true);
+          if (name === 'AbortError') {
+            return;
           }
+          if (
+            name === 'NotSupportedError' &&
+            track &&
+            audioQuality !== 'standard' &&
+            fallbackKey !== currentQualityKey
+          ) {
+            setFallbackKey(currentQualityKey);
+            return;
+          }
+          setAutoplayBlocked(true);
         });
     }
   };

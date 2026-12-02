@@ -2,6 +2,12 @@
 
 > 按时间倒序记录。每次有效开发、排障或 `collect` 归档收尾时追加一条，确保任何新打开的 Agent 都能快速回溯脉络。
 
+## 2026-12-02 12:10 | Agent: Sub-Agent (T25) | 归档 修复高音质 NotSupportedError 误判为自动播放拦截导致无声
+- **改动摘要**：交付文件 `src/client/components/PlayerBar.tsx`；对外接口：PlayerBar (with NotSupportedError auto-fallback to standard quality)
+- **交接与坑点备注**：高音质返回 audio/x-ogg 等浏览器不支持格式抛出 NotSupportedError 时，不再误判为 autoplayBlocked，直接自动回落 standard 音质。
+- **验证结果**：门禁 3 白名单与门禁 4 erify_cmd 实测通过，已 Squash 合并至 `main`。
+- **遗留 / 下一步**：orchestrate.ps1 collect T25
+
 ## 2026-12-02 12:03 | Agent: Sub-Agent (T24) | 归档 修复正在播放无声与切换音质无声问题
 - **改动摘要**：交付文件 `src/client/hooks/useAudioEffects.ts, src/client/components/PlayerBar.tsx`；对外接口：useAudioEffects, PlayerBar (with quality fallback & AudioContext auto-resume)
 - **交接与坑点备注**：默认原声不提前挂载 AudioContext 避免未交互前挂起无声；切音质在 loadedmetadata/canplay 后定位续播，高音质失败自动降级 standard。

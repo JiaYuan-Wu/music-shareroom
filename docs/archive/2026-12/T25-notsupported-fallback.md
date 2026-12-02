@@ -2,7 +2,7 @@
 task_id: T25
 title: 修复高音质 NotSupportedError 误判为自动播放拦截导致无声
 wave: 1
-status: READY
+status: ARCHIVED
 branch: fix/T25-notsupported-fallback
 ---
 
@@ -41,14 +41,16 @@ branch: fix/T25-notsupported-fallback
 <!-- HANDOVER-START -->
 ```json
 {
-  "status": "PENDING",
-  "mve_passed": false,
-  "delivered_files": [],
-  "public_interface": "",
-  "mve_evidence": "",
+  "status": "READY_FOR_MERGE",
+  "mve_passed": true,
+  "delivered_files": [
+    "src/client/components/PlayerBar.tsx"
+  ],
+  "public_interface": "PlayerBar (with NotSupportedError auto-fallback to standard quality)",
+  "mve_evidence": "npm.cmd run build:client && npx.cmd vitest run (79/79 passed) && npx.cmd tsc --noEmit (0 errors)",
   "blockers": "",
-  "next_action": "",
-  "context_notes": ""
+  "next_action": "orchestrate.ps1 collect T25",
+  "context_notes": "高音质返回 audio/x-ogg 等浏览器不支持格式抛出 NotSupportedError 时，不再误判为 autoplayBlocked，直接自动回落 standard 音质。"
 }
 ```
 <!-- HANDOVER-END -->
