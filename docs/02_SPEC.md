@@ -172,3 +172,6 @@ export type ErrorCode =
   - `WsClientMessage` 新增 `PLAY_RECOMMEND_ITEM`、`REMOVE_RECOMMEND_ITEM`、`REFRESH_RECOMMEND`；
   - `NEXT` / `TRACK_ENDED` 严格优先消费 `queue`，仅当 `queue` 为空且 `autoRecommend` 开启时从 `recommendQueue` 取歌并触发补齐；
   - 前端 `PlayerBar` 新增音量控制拖拽条与静音开关（`localStorage` 持久化）。
+- `2026-12-02`：五期扩展（实时歌词半透明背景）：
+  - 新增 `GET /api/qq/lyric/:mid` 与 `GET /api/netease/lyric/:id` 返回 `{ ok: true, data: { lrc: string } }`；
+  - 前端新增 LRC 解析与实时高亮匹配，在程序底部渲染半透明非遮挡（`pointer-events-none`）实时歌词背景，并在 `PlayerBar` 提供显示/隐藏开关。
