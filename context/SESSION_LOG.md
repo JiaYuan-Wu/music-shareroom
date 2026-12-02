@@ -4,7 +4,7 @@
 - **改动摘要**：交付文件 `src/shared/types.ts, src/server/roomManager.ts, src/server/wsHub.ts, tests/roomManager.test.ts, docs/tasks/T28-playlist-group-server.md`；对外接口：新增 PlaylistQueueItem、RoomSnapshot.playlistQueue/activePlaylistQueueId、ENQUEUE_PLAYLIST_GROUP/REMOVE_PLAYLIST_GROUP、RoomManager.enqueuePlaylistGroup()/removePlaylistGroup()；移除服务端 ENQUEUE_BATCH/enqueueBatch。
 - **交接与坑点备注**：T28 按要求移除了服务端旧批量入队协议；现有客户端要等 T29 更新后才能发送新歌单组协议。未新增依赖，未修改 .data/ 或 context/。
 - **验证结果**：门禁 3 白名单与门禁 4 erify_cmd 实测通过，已 Squash 合并至 `main`。
-- **遗留 / 下一步**：在主分支运行 orchestrate.ps1 collect T28；通过后解锁并派发 T29 客户端改造。
+- **遗留 / 下一步**：T28 已通过门禁归档，T29 已自动解锁；派发客户端改造。
 
 ## 2026-12-02 14:10 | 主会话 | 派发 T28 服务端歌单组实现
 - **改动摘要**：文档契约与 `T28` / `T29` 任务卡已提交；`orchestrate.ps1 dispatch` 创建 `F:\\antigravity-workspace\\music-shareroom-wt-T28`，派发 T28 服务端实现。
