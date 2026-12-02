@@ -22,7 +22,8 @@ branch: feat/T17-recommend-e2e
   ],
   "whitelist": [
     "src/server/app.ts",
-    "tests/e2e.test.ts"
+    "tests/e2e.test.ts",
+    "tests/roomManager.test.ts"
   ],
   "verify_cmd": "npm.cmd run build:client && npx.cmd vitest run"
 }
