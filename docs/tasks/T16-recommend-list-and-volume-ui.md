@@ -1,8 +1,8 @@
----
+﻿---
 task_id: T16
 title: 前端推荐续播列表展示与音量控制拖拽条
 wave: 2
-status: WAITING
+status: READY
 branch: feat/T16-recommend-list-and-volume-ui
 ---
 
@@ -58,3 +58,4 @@ branch: feat/T16-recommend-list-and-volume-ui
 }
 ```
 <!-- HANDOVER-END -->
+

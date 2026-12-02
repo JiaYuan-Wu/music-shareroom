@@ -2,6 +2,12 @@
 
 > 按时间倒序记录。每次有效开发、排障或 `collect` 归档收尾时追加一条，确保任何新打开的 Agent 都能快速回溯脉络。
 
+## 2026-12-02 09:43 | Agent: Sub-Agent (T15) | 归档 后端 20 首推荐续播队列与点歌优先调度
+- **改动摘要**：交付文件 `src/shared/types.ts, src/server/roomManager.ts, src/server/wsHub.ts, tests/roomManager.test.ts`；对外接口：RECOMMEND_QUEUE_TARGET=20; RoomManager.setRecommendBatchProvider / ensureRecommendQueue / playRecommendItem / removeRecommendItem / refreshRecommendQueue; WsClientMessage PLAY_RECOMMEND_ITEM / REMOVE_RECOMMEND_ITEM / REFRESH_RECOMMEND; RoomSnapshot.recommendQueue; QueueItem.isRecommended
+- **交接与坑点备注**：RoomManager 保留了 setRecommendProvider 与 triggerAutoRecommend 以向后兼容既有单曲推荐测试，同时新增独立的 recommendBatchProvider 与 pendingBatchRecommendRooms 并发锁维护 20 首 recommendQueue。
+- **验证结果**：门禁 3 白名单与门禁 4 erify_cmd 实测通过，已 Squash 合并至 `main`。
+- **遗留 / 下一步**：主会话执行 orchestrate.ps1 collect T15 合并并归档
+
 ## 2026-12-01 14:03 | Agent: Sub-Agent (T14) | 归档 三期集成挂载、空闲推荐续播联调与全量端到端测试
 - **改动摘要**：交付文件 `src/server/app.ts, tests/e2e.test.ts`；对外接口：createApp() 共享 qqAdapter/qqSessionStore 并挂载 roomManager.setRecommendProvider；tests/e2e.test.ts 覆盖 TC-01~TC-07
 - **交接与坑点备注**：createApp 中共享实例化 qqAdapter 与 qqSessionStore 并传给 createQQMusicRouter，确保 recommendProvider 能复用当前最新活跃 QQ 会话并避开 recentTracks。

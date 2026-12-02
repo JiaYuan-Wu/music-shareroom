@@ -3,7 +3,7 @@ import request from 'supertest';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 import { createApp } from '../src/server/app.js';
-import { MAX_CHAT_MESSAGES, MAX_HISTORY_ITEMS, RoomManager } from '../src/server/roomManager.js';
+import { MAX_CHAT_MESSAGES, MAX_HISTORY_ITEMS, RECOMMEND_QUEUE_TARGET, RoomManager } from '../src/server/roomManager.js';
 import { attachWsHub } from '../src/server/wsHub.js';
 import type { Track, WsServerMessage } from '../src/shared/types.js';
 
@@ -427,6 +427,133 @@ describe('T01 Core Room Sync Engine', () => {
       expect(ended.snapshot.playback.status).toBe('idle');
       await new Promise((resolve) => setTimeout(resolve, 30));
       expect(roomManager.getSnapshot('main').playback.status).toBe('idle');
+    });
+  });
+
+  describe('T15 Recommend Queue & Priority Scheduling', () => {
+    function makeTrack(index: number): Track {
+      return {
+        mid: `rec-${index}`,
+        id: 1000 + index,
+        title: `推荐歌曲-${index}`,
+        artist: `歌手-${index}`,
+        durationSec: 200,
+        source: 'mock',
+      };
+    }
+
+    it('TC-01: fills recommendQueue to 20, prioritizes user queue over recommendQueue, and refills on consume', async () => {
+      const manager = new RoomManager();
+      let batchCounter = 0;
+
+      manager.setRecommendBatchProvider(async (_roomId, _recentTracks, neededCount) => {
+        const tracks: Track[] = [];
+        // Include sampleTrackA (which is playing) and duplicate mid to verify deduplication
+        tracks.push(sampleTrackA);
+        for (let i = 0; i < neededCount + 5; i++) {
+          batchCounter++;
+          tracks.push(makeTrack(batchCounter));
+        }
+        return tracks;
+      });
+
+      // Start playing sampleTrackA
+      manager.enqueue('main', sampleTrackA, 'Alice');
+      await manager.ensureRecommendQueue('main');
+
+      const snapAfterFill = manager.getSnapshot('main');
+      expect(snapAfterFill.recommendQueue).toHaveLength(RECOMMEND_QUEUE_TARGET);
+      expect(snapAfterFill.recommendQueue[0].addedBy).toBe('猜你喜欢推荐');
+      expect(snapAfterFill.recommendQueue[0].isRecommended).toBe(true);
+      expect(snapAfterFill.recommendQueue.some((i) => i.track.mid === sampleTrackA.mid)).toBe(false);
+
+      // User enqueues sampleTrackB -> NEXT must play sampleTrackB before recommendQueue
+      manager.enqueue('main', sampleTrackB, 'Bob');
+      const nextUserSnap = manager.next('main');
+      expect(nextUserSnap.playback.currentItem?.track.mid).toBe(sampleTrackB.mid);
+      expect(nextUserSnap.recommendQueue).toHaveLength(RECOMMEND_QUEUE_TARGET);
+
+      // Now user queue is empty -> NEXT consumes recommendQueue[0] and refills back to 20
+      const expectedFirstRecMid = nextUserSnap.recommendQueue[0].track.mid;
+      const nextRecSnap = manager.next('main');
+      expect(nextRecSnap.playback.currentItem?.track.mid).toBe(expectedFirstRecMid);
+      expect(nextRecSnap.recommendQueue).toHaveLength(RECOMMEND_QUEUE_TARGET - 1);
+
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      const refilledSnap = manager.getSnapshot('main');
+      expect(refilledSnap.recommendQueue).toHaveLength(RECOMMEND_QUEUE_TARGET);
+    });
+
+    it('TC-02: supports PLAY_RECOMMEND_ITEM, REMOVE_RECOMMEND_ITEM, and REFRESH_RECOMMEND via WS with refill', async () => {
+      const { app, roomManager } = createApp();
+      let seq = 0;
+      roomManager.setRecommendBatchProvider(async (_roomId, _recentTracks, neededCount) => {
+        const list: Track[] = [];
+        for (let i = 0; i < neededCount; i++) {
+          seq++;
+          list.push(makeTrack(seq));
+        }
+        return list;
+      });
+
+      const server = http.createServer(app);
+      attachWsHub(server, roomManager);
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+      serversToClose.push(server);
+      const addr = server.address();
+      if (!addr || typeof addr === 'string') throw new Error('Unexpected address');
+
+      const ws = new WebSocket(`ws://127.0.0.1:${addr.port}/ws?roomId=main&nickname=Tester`);
+      socketsToClose.push(ws);
+      const q = createWsQueue(ws);
+
+      // Initial snapshot + async recommend fill snapshot
+      await q.waitForType('ROOM_SNAPSHOT');
+      const filledSnap = await q.waitForType('ROOM_SNAPSHOT');
+      expect(filledSnap.payload.recommendQueue).toHaveLength(RECOMMEND_QUEUE_TARGET);
+
+      // Play 3rd recommended item immediately
+      const targetPlayItem = filledSnap.payload.recommendQueue[2];
+      ws.send(JSON.stringify({ type: 'PLAY_RECOMMEND_ITEM', payload: { queueId: targetPlayItem.queueId } }));
+      const playSnap = await q.waitForType('ROOM_SNAPSHOT');
+      expect(playSnap.payload.playback.status).toBe('playing');
+      expect(playSnap.payload.playback.currentItem?.queueId).toBe(targetPlayItem.queueId);
+
+      // Wait for async refill back to 20
+      const refilledAfterPlay = await q.waitForType('ROOM_SNAPSHOT');
+      expect(refilledAfterPlay.payload.recommendQueue).toHaveLength(RECOMMEND_QUEUE_TARGET);
+
+      // Remove 1st recommended item -> refills back to 20
+      const targetRemoveItem = refilledAfterPlay.payload.recommendQueue[0];
+      ws.send(JSON.stringify({ type: 'REMOVE_RECOMMEND_ITEM', payload: { queueId: targetRemoveItem.queueId } }));
+      const removeSnap = await q.waitForType('ROOM_SNAPSHOT');
+      expect(removeSnap.payload.recommendQueue.some((i) => i.queueId === targetRemoveItem.queueId)).toBe(false);
+
+      const refilledAfterRemove = await q.waitForType('ROOM_SNAPSHOT');
+      expect(refilledAfterRemove.payload.recommendQueue).toHaveLength(RECOMMEND_QUEUE_TARGET);
+
+      // Refresh recommend queue -> clears and refills 20 fresh items
+      const oldFirstMid = refilledAfterRemove.payload.recommendQueue[0].track.mid;
+      ws.send(JSON.stringify({ type: 'REFRESH_RECOMMEND' }));
+      const clearedSnap = await q.waitForType('ROOM_SNAPSHOT');
+      expect(clearedSnap.payload.recommendQueue).toHaveLength(0);
+      const refreshedSnap = await q.waitForType('ROOM_SNAPSHOT');
+      expect(refreshedSnap.payload.recommendQueue).toHaveLength(RECOMMEND_QUEUE_TARGET);
+      expect(refreshedSnap.payload.recommendQueue[0].track.mid).not.toBe(oldFirstMid);
+    });
+
+    it('TC-03: handles recommendBatchProvider throwing or returning empty array without crashing', async () => {
+      const manager = new RoomManager();
+      manager.setRecommendBatchProvider(async () => {
+        throw new Error('Batch provider error');
+      });
+
+      await expect(manager.ensureRecommendQueue('main')).resolves.toBeUndefined();
+      expect(manager.getSnapshot('main').recommendQueue).toEqual([]);
+
+      manager.setRecommendBatchProvider(async () => []);
+      await expect(manager.ensureRecommendQueue('main')).resolves.toBeUndefined();
+      expect(manager.getSnapshot('main').recommendQueue).toEqual([]);
     });
   });
 });

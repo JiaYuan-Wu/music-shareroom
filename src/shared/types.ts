@@ -14,6 +14,7 @@ export interface QueueItem {
   track: Track;
   addedBy: string;      // 点歌人昵称
   addedAt: number;      // Unix ms
+  isRecommended?: boolean;
 }
 
 export interface PlaybackState {
@@ -46,6 +47,7 @@ export interface RoomSnapshot {
   roomId: string;               // 默认主房间为 "main"
   playback: PlaybackState;
   queue: QueueItem[];
+  recommendQueue: QueueItem[];
   history: QueueItem[];
   playMode: PlayMode;
   autoRecommend: boolean;
@@ -113,4 +115,7 @@ export type WsClientMessage =
   | { type: 'SEND_CHAT'; payload: { text: string } }
   | { type: 'SET_PLAY_MODE'; payload: { playMode: PlayMode } }
   | { type: 'SET_AUTO_RECOMMEND'; payload: { enabled: boolean } }
-  | { type: 'REQUEUE_HISTORY'; payload: { queueId: string; playNext?: boolean } };
+  | { type: 'REQUEUE_HISTORY'; payload: { queueId: string; playNext?: boolean } }
+  | { type: 'PLAY_RECOMMEND_ITEM'; payload: { queueId: string } }
+  | { type: 'REMOVE_RECOMMEND_ITEM'; payload: { queueId: string } }
+  | { type: 'REFRESH_RECOMMEND' };

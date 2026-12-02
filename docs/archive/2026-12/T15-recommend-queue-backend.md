@@ -2,7 +2,7 @@
 task_id: T15
 title: 后端 20 首推荐续播队列与点歌优先调度
 wave: 1
-status: READY
+status: ARCHIVED
 branch: feat/T15-recommend-queue-backend
 ---
 
@@ -44,14 +44,19 @@ branch: feat/T15-recommend-queue-backend
 <!-- HANDOVER-START -->
 ```json
 {
-  "status": "PENDING",
-  "mve_passed": false,
-  "delivered_files": [],
-  "public_interface": "",
-  "mve_evidence": "",
+  "status": "READY_FOR_MERGE",
+  "mve_passed": true,
+  "delivered_files": [
+    "src/shared/types.ts",
+    "src/server/roomManager.ts",
+    "src/server/wsHub.ts",
+    "tests/roomManager.test.ts"
+  ],
+  "public_interface": "RECOMMEND_QUEUE_TARGET=20; RoomManager.setRecommendBatchProvider / ensureRecommendQueue / playRecommendItem / removeRecommendItem / refreshRecommendQueue; WsClientMessage PLAY_RECOMMEND_ITEM / REMOVE_RECOMMEND_ITEM / REFRESH_RECOMMEND; RoomSnapshot.recommendQueue; QueueItem.isRecommended",
+  "mve_evidence": "npx.cmd vitest run tests/roomManager.test.ts (11 passed, 0 failed) & npx.cmd tsc --noEmit (exit code 0)",
   "blockers": "",
-  "next_action": "",
-  "context_notes": ""
+  "next_action": "主会话执行 orchestrate.ps1 collect T15 合并并归档",
+  "context_notes": "RoomManager 保留了 setRecommendProvider 与 triggerAutoRecommend 以向后兼容既有单曲推荐测试，同时新增独立的 recommendBatchProvider 与 pendingBatchRecommendRooms 并发锁维护 20 首 recommendQueue。"
 }
 ```
 <!-- HANDOVER-END -->

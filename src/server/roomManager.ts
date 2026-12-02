@@ -11,14 +11,21 @@ import type {
 
 export const MAX_HISTORY_ITEMS = 200;
 export const MAX_CHAT_MESSAGES = 50;
+export const RECOMMEND_QUEUE_TARGET = 20;
 
 export type RecommendProvider = (roomId: string, recentTracks: Track[]) => Promise<Track | null>;
+export type RecommendBatchProvider = (
+  roomId: string,
+  recentTracks: Track[],
+  neededCount: number
+) => Promise<Track[]>;
 export type RoomSnapshotListener = (roomId: string, snapshot: RoomSnapshot) => void;
 
 interface InternalRoom {
   roomId: string;
   playback: PlaybackState;
   queue: QueueItem[];
+  recommendQueue: QueueItem[];
   history: QueueItem[];
   playMode: PlayMode;
   autoRecommend: boolean;
@@ -30,6 +37,7 @@ export interface RoomManagerOptions {
   now?: () => number;
   resolvePlayUrl?: (track: Track) => string;
   recommendProvider?: RecommendProvider;
+  recommendBatchProvider?: RecommendBatchProvider;
 }
 
 export function normalizeRoomId(roomId?: string): string {
@@ -42,8 +50,10 @@ export class RoomManager {
   private readonly now: () => number;
   private readonly resolvePlayUrl: (track: Track) => string;
   private recommendProvider: RecommendProvider | null;
+  private recommendBatchProvider: RecommendBatchProvider | null;
   private readonly snapshotListeners = new Set<RoomSnapshotListener>();
   private readonly pendingRecommendRooms = new Set<string>();
+  private readonly pendingBatchRecommendRooms = new Set<string>();
 
   constructor(options: RoomManagerOptions = {}) {
     this.now = options.now ?? (() => Date.now());
@@ -54,10 +64,15 @@ export class RoomManager {
           ? `/api/netease/stream/${encodeURIComponent(track.mid)}`
           : `/api/qq/stream/${encodeURIComponent(track.mid)}`);
     this.recommendProvider = options.recommendProvider ?? null;
+    this.recommendBatchProvider = options.recommendBatchProvider ?? null;
   }
 
   setRecommendProvider(provider: RecommendProvider | null): void {
     this.recommendProvider = provider;
+  }
+
+  setRecommendBatchProvider(provider: RecommendBatchProvider | null): void {
+    this.recommendBatchProvider = provider;
   }
 
   onSnapshot(listener: RoomSnapshotListener): () => void {
@@ -87,6 +102,7 @@ export class RoomManager {
           updatedAt: this.now(),
         },
         queue: [],
+        recommendQueue: [],
         history: [],
         playMode: 'sequence',
         autoRecommend: true,
@@ -111,6 +127,7 @@ export class RoomManager {
       roomId: room.roomId,
       playback: { ...room.playback },
       queue: [...room.queue],
+      recommendQueue: [...room.recommendQueue],
       history: [...room.history],
       playMode: room.playMode,
       autoRecommend: room.autoRecommend,
@@ -291,11 +308,91 @@ export class RoomManager {
       });
   }
 
+  async ensureRecommendQueue(roomId?: string): Promise<void> {
+    const room = this.ensureRoom(roomId);
+    if (!room.autoRecommend || !this.recommendBatchProvider) {
+      return;
+    }
+    if (this.pendingBatchRecommendRooms.has(room.roomId)) {
+      return;
+    }
+    const neededCount = RECOMMEND_QUEUE_TARGET - room.recommendQueue.length;
+    if (neededCount <= 0) {
+      return;
+    }
+
+    const provider = this.recommendBatchProvider;
+    const recentTracks: Track[] = [];
+    if (room.playback.currentItem) {
+      recentTracks.push(room.playback.currentItem.track);
+    }
+    for (const item of room.history.slice(0, 10)) {
+      recentTracks.push(item.track);
+    }
+
+    this.pendingBatchRecommendRooms.add(room.roomId);
+    try {
+      const tracks = await provider(room.roomId, recentTracks, neededCount);
+      const latestRoom = this.rooms.get(room.roomId);
+      if (!latestRoom || !latestRoom.autoRecommend || !Array.isArray(tracks) || tracks.length === 0) {
+        return;
+      }
+
+      const existingMids = new Set<string>();
+      if (latestRoom.playback.currentItem) {
+        existingMids.add(latestRoom.playback.currentItem.track.mid);
+      }
+      for (const item of latestRoom.queue) {
+        existingMids.add(item.track.mid);
+      }
+      for (const item of latestRoom.recommendQueue) {
+        existingMids.add(item.track.mid);
+      }
+      for (const item of latestRoom.history.slice(0, 30)) {
+        existingMids.add(item.track.mid);
+      }
+
+      const nowMs = this.now();
+      let added = 0;
+      for (const track of tracks) {
+        if (latestRoom.recommendQueue.length >= RECOMMEND_QUEUE_TARGET) {
+          break;
+        }
+        if (!track || !track.mid || existingMids.has(track.mid)) {
+          continue;
+        }
+        existingMids.add(track.mid);
+        latestRoom.recommendQueue.push({
+          queueId: randomUUID(),
+          track,
+          addedBy: '猜你喜欢推荐',
+          addedAt: nowMs,
+          isRecommended: true,
+        });
+        added++;
+      }
+
+      if (added > 0) {
+        this.emitSnapshot(latestRoom.roomId, this.buildSnapshot(latestRoom, this.now()));
+      }
+    } catch {
+      // Recommend batch provider failure should not crash room manager
+    } finally {
+      this.pendingBatchRecommendRooms.delete(room.roomId);
+    }
+  }
+
   next(roomId?: string): RoomSnapshot {
     const room = this.ensureRoom(roomId);
     const nowMs = this.now();
     this.pushHistory(room, room.playback.currentItem);
-    const nextItem = room.queue.shift() ?? null;
+
+    // Always prioritize user-enqueued tracks in room.queue
+    let nextItem = room.queue.shift() ?? null;
+    if (!nextItem && room.autoRecommend && room.recommendQueue.length > 0) {
+      nextItem = room.recommendQueue.shift() ?? null;
+      void this.ensureRecommendQueue(room.roomId);
+    }
 
     if (nextItem) {
       room.playback = {
@@ -353,6 +450,65 @@ export class RoomManager {
     const room = this.ensureRoom(roomId);
     room.queue = room.queue.filter((item) => item.queueId !== queueId);
     return { queue: [...room.queue] };
+  }
+
+  playRecommendItem(
+    roomId: string | undefined,
+    queueId: string
+  ): { found: boolean; snapshot: RoomSnapshot } {
+    const room = this.ensureRoom(roomId);
+    const idx = room.recommendQueue.findIndex((item) => item.queueId === queueId);
+    if (idx === -1) {
+      return {
+        found: false,
+        snapshot: this.buildSnapshot(room, this.now()),
+      };
+    }
+
+    const [item] = room.recommendQueue.splice(idx, 1);
+    this.pushHistory(room, room.playback.currentItem);
+
+    const nowMs = this.now();
+    room.playback = {
+      status: 'playing',
+      currentItem: item,
+      playUrl: this.resolvePlayUrl(item.track),
+      positionSec: 0,
+      updatedAt: nowMs,
+    };
+
+    void this.ensureRecommendQueue(room.roomId);
+
+    return {
+      found: true,
+      snapshot: this.buildSnapshot(room, nowMs),
+    };
+  }
+
+  removeRecommendItem(
+    roomId: string | undefined,
+    queueId: string
+  ): { removed: boolean; snapshot: RoomSnapshot } {
+    const room = this.ensureRoom(roomId);
+    const prevLen = room.recommendQueue.length;
+    room.recommendQueue = room.recommendQueue.filter((item) => item.queueId !== queueId);
+    const removed = room.recommendQueue.length < prevLen;
+    if (removed) {
+      void this.ensureRecommendQueue(room.roomId);
+    }
+    return {
+      removed,
+      snapshot: this.buildSnapshot(room, this.now()),
+    };
+  }
+
+  refreshRecommendQueue(roomId?: string): RoomSnapshot {
+    const room = this.ensureRoom(roomId);
+    room.recommendQueue = [];
+    if (room.autoRecommend) {
+      void this.ensureRecommendQueue(room.roomId);
+    }
+    return this.buildSnapshot(room, this.now());
   }
 
   requeueHistory(

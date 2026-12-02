@@ -83,6 +83,7 @@ export function attachWsHub(server: HttpServer, roomManager: RoomManager): WebSo
 
     sendJson(ws, { type: 'ROOM_SNAPSHOT', payload: snapshot });
     broadcast(roomId, { type: 'MEMBERS_UPDATED', payload: { members } }, clientId);
+    void roomManager.ensureRecommendQueue(roomId);
 
     ws.on('message', (raw) => {
       let parsed: unknown;
@@ -259,6 +260,50 @@ export function attachWsHub(server: HttpServer, roomManager: RoomManager): WebSo
             return;
           }
           const nextSnap = roomManager.setAutoRecommend(roomId, enabled);
+          broadcast(roomId, { type: 'ROOM_SNAPSHOT', payload: nextSnap });
+          if (enabled) {
+            void roomManager.ensureRecommendQueue(roomId);
+          }
+          break;
+        }
+
+        case 'PLAY_RECOMMEND_ITEM': {
+          const queueId = (msg.payload as { queueId?: unknown } | undefined)?.queueId;
+          if (typeof queueId !== 'string' || queueId.trim().length === 0) {
+            sendJson(ws, {
+              type: 'ERROR',
+              payload: { code: 'ERR_INVALID_PAYLOAD', message: 'PLAY_RECOMMEND_ITEM requires queueId' },
+            });
+            return;
+          }
+          const res = roomManager.playRecommendItem(roomId, queueId);
+          if (!res.found) {
+            sendJson(ws, {
+              type: 'ERROR',
+              payload: { code: 'ERR_INVALID_PAYLOAD', message: 'Recommend item not found' },
+            });
+            return;
+          }
+          broadcast(roomId, { type: 'ROOM_SNAPSHOT', payload: res.snapshot });
+          break;
+        }
+
+        case 'REMOVE_RECOMMEND_ITEM': {
+          const queueId = (msg.payload as { queueId?: unknown } | undefined)?.queueId;
+          if (typeof queueId !== 'string' || queueId.trim().length === 0) {
+            sendJson(ws, {
+              type: 'ERROR',
+              payload: { code: 'ERR_INVALID_PAYLOAD', message: 'REMOVE_RECOMMEND_ITEM requires queueId' },
+            });
+            return;
+          }
+          const res = roomManager.removeRecommendItem(roomId, queueId);
+          broadcast(roomId, { type: 'ROOM_SNAPSHOT', payload: res.snapshot });
+          break;
+        }
+
+        case 'REFRESH_RECOMMEND': {
+          const nextSnap = roomManager.refreshRecommendQueue(roomId);
           broadcast(roomId, { type: 'ROOM_SNAPSHOT', payload: nextSnap });
           break;
         }
