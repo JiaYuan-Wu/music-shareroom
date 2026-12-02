@@ -38,6 +38,7 @@
 | 2026-12-02 | `T17` | `src/server/app.ts, tests/e2e.test.ts, tests/roomManager.test.ts` | src/server/app.ts 中 roomManager.setRecommendBatchProvider |
 | 2026-12-02 | `T18` | `src/server/qqmusic/types.ts, src/server/qqmusic/adapter.ts, src/server/qqmusic/mockAdapter.ts, src/server/qqmusic/router.ts, src/server/netease/types.ts, src/server/netease/adapter.ts, src/server/netease/mockAdapter.ts, src/server/netease/router.ts, src/client/components/LyricsBackground.tsx, src/client/components/PlayerBar.tsx, src/client/App.tsx, tests/qqmusic.test.ts, tests/netease.test.ts, tests/clientSync.test.ts` | GET /api/qq/lyric/:mid, GET /api/netease/lyric/:id, parseLrc(lrcText), findActiveLyricIndex(lines, currentSec), LyricsBackground |
 | 2026-12-02 | `T19` | `src/server/qqmusic/adapter.ts, src/server/roomManager.ts, tests/qqmusic.test.ts, tests/roomManager.test.ts` | shuffleTracks(tracks: Track[]): Track[]; QQMusicAdapter.getRecommendTracks(session?); RoomManager(options?: { historyPersistPath?: string \| null }) |
+| 2026-12-02 | `T20` | `index.html, src/client/index.css, src/client/App.tsx, src/client/components/PlayerBar.tsx, src/client/components/QueuePanel.tsx, src/client/components/SearchAndPlaylistPanel.tsx, src/client/components/ChatPanel.tsx, src/client/components/LyricsBackground.tsx` | 保留 buildStreamUrl、clampVolume、parseLrc、findActiveLyricIndex 原有导出签名不变；重构 App.tsx、PlayerBar.tsx、QueuePanel.tsx、SearchAndPlaylistPanel.tsx、ChatPanel.tsx、LyricsBackground.tsx、index.css、index.html 的零重叠响应式排版与黑胶毛玻璃视觉。 |
 <!-- MAP-TABLE-END -->
 
 ## 三、关键约定

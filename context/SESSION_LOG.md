@@ -2,6 +2,12 @@
 
 > 按时间倒序记录。每次有效开发、排障或 `collect` 归档收尾时追加一条，确保任何新打开的 Agent 都能快速回溯脉络。
 
+## 2026-12-02 11:03 | Agent: Sub-Agent (T20) | 归档 页面布局与组件视觉高级感美化（零重叠响应式排版）
+- **改动摘要**：交付文件 `index.html, src/client/index.css, src/client/App.tsx, src/client/components/PlayerBar.tsx, src/client/components/QueuePanel.tsx, src/client/components/SearchAndPlaylistPanel.tsx, src/client/components/ChatPanel.tsx, src/client/components/LyricsBackground.tsx`；对外接口：保留 buildStreamUrl、clampVolume、parseLrc、findActiveLyricIndex 原有导出签名不变；重构 App.tsx、PlayerBar.tsx、QueuePanel.tsx、SearchAndPlaylistPanel.tsx、ChatPanel.tsx、LyricsBackground.tsx、index.css、index.html 的零重叠响应式排版与黑胶毛玻璃视觉。
+- **交接与坑点备注**：桌面端采用 h-dvh flex-col 配合 main flex-1 min-h-0 与非 fixed 文档流 footer，彻底消除播放栏对队列和聊天框的遮挡；右侧 QueuePanel(flex-1 min-h-0) 与 ChatPanel(h-60 shrink-0) 各自独立内部滚动。
+- **验证结果**：门禁 3 白名单与门禁 4 erify_cmd 实测通过，已 Squash 合并至 `main`。
+- **遗留 / 下一步**：主会话运行 orchestrate.ps1 collect T20 完成硬校验合并与归档。
+
 ## 2026-12-02 10:08 | Agent: Sub-Agent (T19) | 归档 修复 QQ 动态推荐换一批重复与已播历史持久化
 - **改动摘要**：交付文件 `src/server/qqmusic/adapter.ts, src/server/roomManager.ts, tests/qqmusic.test.ts, tests/roomManager.test.ts`；对外接口：shuffleTracks(tracks: Track[]): Track[]; QQMusicAdapter.getRecommendTracks(session?); RoomManager(options?: { historyPersistPath?: string | null })
 - **交接与坑点备注**：QQMusicAdapter.getRecommendTracks 已升级为 HotRecommendServer 动态推荐歌单 -> ToplistInfoServer.GetDetail 动态榜单 -> 公开歌单兜底三级策略并做 Fisher-Yates 洗牌；RoomManager 在非测试环境默认持久化已播历史至 .data/room_history.json，测试环境默认不落盘（支持传 historyPersistPath 覆盖）。

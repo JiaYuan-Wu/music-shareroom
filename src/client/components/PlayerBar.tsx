@@ -7,6 +7,7 @@ import {
   Play,
   Repeat,
   Repeat1,
+  SkipBack,
   SkipForward,
   Sliders,
   Sparkles,
@@ -339,28 +340,33 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
 
   const currentSliderValue = isDragging ? dragSec : displaySec;
   const maxSliderValue = durationSec > 0 ? durationSec : 100;
+  const progressPercent =
+    maxSliderValue > 0
+      ? Math.min(100, Math.max(0, (currentSliderValue / maxSliderValue) * 100))
+      : 0;
   const recentDanmaku = danmakuEnabled ? chatMessages.slice(-3) : [];
+  const isPlaying = playback.status === 'playing';
 
   const renderSyncBadge = () => {
     if (connectionStatus === 'connected') {
       return (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-300">
-          <Wifi className="h-3.5 w-3.5" />
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-300">
+          <Wifi className="h-3 w-3" />
           已同步
         </span>
       );
     }
     if (connectionStatus === 'connecting' || connectionStatus === 'reconnecting') {
       return (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-medium text-amber-300">
-          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/25 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-300">
+          <Loader2 className="h-3 w-3 animate-spin" />
           重连中
         </span>
       );
     }
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-500/15 px-2.5 py-0.5 text-xs font-medium text-rose-300">
-        <WifiOff className="h-3.5 w-3.5" />
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/25 bg-rose-500/10 px-2.5 py-1 text-[11px] font-medium text-rose-300">
+        <WifiOff className="h-3 w-3" />
         已断开
       </span>
     );
@@ -385,7 +391,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
           {recentDanmaku.map((msg) => (
             <div
               key={msg.id}
-              className="max-w-xs truncate rounded-full border border-emerald-500/25 bg-slate-900/85 px-3 py-1 text-xs text-slate-100 shadow-lg backdrop-blur-md sm:max-w-md"
+              className="max-w-xs truncate rounded-full border border-emerald-400/25 bg-slate-900/80 px-3.5 py-1 text-xs text-slate-100 shadow-lg shadow-black/30 backdrop-blur-xl sm:max-w-md"
             >
               <span className="mr-1.5 font-semibold text-emerald-400">{msg.nickname}:</span>
               <span>{msg.text}</span>
@@ -395,7 +401,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
       )}
 
       {/* Mobile autoplay unlock overlay/banner */}
-      {autoplayBlocked && playback.status === 'playing' && currentItem && (
+      {autoplayBlocked && isPlaying && currentItem && (
         <div className="fixed inset-x-0 bottom-36 z-40 flex justify-center px-4 lg:bottom-28">
           <button
             type="button"
@@ -408,28 +414,32 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
         </div>
       )}
 
-      <footer className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-800/80 bg-slate-900/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl flex-col gap-2 px-3 py-2.5 sm:px-6 lg:flex-row lg:items-center lg:gap-4 lg:py-3">
-          {/* Track info */}
-          <div className="flex min-w-0 items-center justify-between gap-3 lg:w-64 lg:shrink-0">
+      <footer className="relative z-20 shrink-0 border-t border-white/10 bg-[#060a13]/85 shadow-[0_-12px_36px_rgba(0,0,0,0.45)] backdrop-blur-2xl">
+        <div className="mx-auto flex max-w-7xl flex-col gap-2.5 px-3 py-2.5 sm:px-6 lg:flex-row lg:items-center lg:gap-5 lg:py-3">
+          {/* Left: Vinyl cover + track info + favorite + mobile sync */}
+          <div className="flex min-w-0 items-center justify-between gap-3 lg:w-72 lg:shrink-0">
             <div className="flex min-w-0 items-center gap-3">
-              {track?.coverUrl ? (
-                <img
-                  src={track.coverUrl}
-                  alt={track.title}
-                  className={`h-11 w-11 shrink-0 rounded-lg object-cover ring-1 ring-white/10 ${
-                    playback.status === 'playing' ? 'animate-[spin_18s_linear_infinite]' : ''
-                  }`}
-                />
-              ) : (
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-slate-800 text-slate-400 ring-1 ring-white/10">
-                  <Disc3
-                    className={`h-6 w-6 ${
-                      playback.status === 'playing' ? 'animate-spin text-emerald-400' : ''
-                    }`}
+              {/* Vinyl disc */}
+              <div
+                className={`relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-slate-800 via-slate-950 to-slate-900 p-1 ring-1 ${
+                  isPlaying
+                    ? 'animate-spin-slow ring-emerald-400/40 shadow-[0_0_20px_rgba(16,185,129,0.28)]'
+                    : 'ring-white/15'
+                }`}
+              >
+                {track?.coverUrl ? (
+                  <img
+                    src={track.coverUrl}
+                    alt={track.title}
+                    className="h-full w-full rounded-full object-cover"
                   />
-                </div>
-              )}
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center rounded-full bg-gradient-to-br from-emerald-500/25 via-cyan-500/20 to-violet-500/25 text-emerald-300">
+                    <Disc3 className="h-5 w-5" />
+                  </div>
+                )}
+                <span className="pointer-events-none absolute h-2.5 w-2.5 rounded-full border border-white/30 bg-[#060a13] shadow-inner" />
+              </div>
 
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-semibold text-slate-100">
@@ -438,7 +448,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                 <p className="truncate text-xs text-slate-400">
                   {track
                     ? `${track.artist}${currentItem?.addedBy ? ` · 点歌: ${currentItem.addedBy}` : ''}`
-                    : '从右侧搜索或歌单点一首歌吧'}
+                    : '去搜索或歌单点一首歌吧'}
                 </p>
               </div>
 
@@ -448,7 +458,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                   onClick={() => onAddToPlaylist(track)}
                   aria-label={`收藏 ${track.title} 到 QQ 歌单`}
                   title="收藏到 QQ 歌单"
-                  className="shrink-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-500/15 hover:text-rose-400"
+                  className="shrink-0 rounded-xl p-2 text-slate-400 transition hover:bg-rose-500/15 hover:text-rose-400"
                 >
                   <Heart className="h-4 w-4" />
                 </button>
@@ -458,18 +468,28 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
             <div className="shrink-0 lg:hidden">{renderSyncBadge()}</div>
           </div>
 
-          {/* Progress & Controls */}
-          <div className="flex flex-1 flex-col gap-1.5">
-            <div className="flex items-center gap-2.5 sm:gap-3">
-              <div className="flex items-center gap-1.5 sm:gap-2">
+          {/* Center: Transport controls + gradient progress bar */}
+          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled
+                  title="共享房间暂不支持切回上一首"
+                  aria-label="上一首（暂不可用）"
+                  className="hidden h-8 w-8 items-center justify-center rounded-full border border-white/10 bg-white/5 text-slate-500 opacity-50 sm:flex"
+                >
+                  <SkipBack className="h-3.5 w-3.5" />
+                </button>
+
                 <button
                   type="button"
                   disabled={!currentItem}
-                  onClick={playback.status === 'playing' ? onPause : onPlay}
-                  aria-label={playback.status === 'playing' ? '暂停' : '播放'}
-                  className="flex h-9 w-9 items-center justify-center rounded-full bg-emerald-500 text-slate-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
+                  onClick={isPlaying ? onPause : onPlay}
+                  aria-label={isPlaying ? '暂停' : '播放'}
+                  className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-r from-emerald-400 to-teal-400 text-slate-950 shadow-[0_0_18px_rgba(52,211,153,0.45)] transition hover:brightness-110 active:scale-95 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 disabled:shadow-none"
                 >
-                  {playback.status === 'playing' ? (
+                  {isPlaying ? (
                     <Pause className="h-4 w-4 fill-current" />
                   ) : (
                     <Play className="h-4 w-4 translate-x-0.5 fill-current" />
@@ -481,50 +501,13 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                   disabled={!currentItem}
                   onClick={onNext}
                   aria-label="下一首"
-                  className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-800 text-slate-200 transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="flex h-8 w-8 items-center justify-center rounded-full border border-white/10 bg-white/5 text-slate-200 transition hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   <SkipForward className="h-4 w-4" />
                 </button>
               </div>
 
-              <span className="w-10 text-right font-mono text-xs text-slate-400">
-                {formatTime(currentSliderValue)}
-              </span>
-
-              <input
-                type="range"
-                min={0}
-                max={maxSliderValue}
-                step={1}
-                disabled={!currentItem || durationSec <= 0}
-                value={Math.min(maxSliderValue, Math.max(0, currentSliderValue))}
-                onChange={(e) => {
-                  setIsDragging(true);
-                  setDragSec(Number(e.target.value));
-                }}
-                onMouseUp={() => {
-                  if (isDragging) {
-                    setIsDragging(false);
-                    onSeek(dragSec);
-                  }
-                }}
-                onTouchEnd={() => {
-                  if (isDragging) {
-                    setIsDragging(false);
-                    onSeek(dragSec);
-                  }
-                }}
-                className="h-1.5 flex-1 cursor-pointer appearance-none rounded-lg bg-slate-700 accent-emerald-500 disabled:cursor-not-allowed disabled:opacity-40"
-              />
-
-              <span className="w-10 font-mono text-xs text-slate-400">
-                {formatTime(durationSec)}
-              </span>
-            </div>
-
-            {/* Play mode, Auto Recommend, Quality & Audio EQ Controls */}
-            <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                 {onChangePlayMode && (
                   <button
                     type="button"
@@ -532,10 +515,10 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                       onChangePlayMode(playMode === 'sequence' ? 'single_loop' : 'sequence')
                     }
                     title={playMode === 'single_loop' ? '当前：单曲循环' : '当前：顺序播放'}
-                    className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 font-medium transition ${
+                    className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 font-medium transition ${
                       playMode === 'single_loop'
-                        ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-                        : 'border-slate-700/80 bg-slate-800/80 text-slate-300 hover:bg-slate-700'
+                        ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300'
+                        : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
                     }`}
                   >
                     {playMode === 'single_loop' ? (
@@ -558,10 +541,10 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                     onClick={() => onChangeAutoRecommend(!autoRecommend)}
                     aria-pressed={autoRecommend}
                     title="队列播完后自动推荐歌曲续播"
-                    className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 font-medium transition ${
+                    className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 font-medium transition ${
                       autoRecommend
-                        ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-                        : 'border-slate-700/80 bg-slate-800/80 text-slate-400 hover:text-slate-200'
+                        ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300'
+                        : 'border-white/10 bg-white/5 text-slate-400 hover:text-slate-200'
                     }`}
                   >
                     <Sparkles className="h-3 w-3" />
@@ -569,108 +552,152 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                   </button>
                 )}
               </div>
+            </div>
 
-              <div className="flex items-center gap-1.5">
-                {/* Volume Control */}
-                <div className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-800/80 px-2 py-0.5 text-slate-300">
-                  <button
-                    type="button"
-                    onClick={() => setMuted((prev) => !prev)}
-                    aria-label={muted || volume === 0 ? '取消静音' : '静音'}
-                    title={muted || volume === 0 ? '取消静音' : '静音'}
-                    className="text-slate-300 transition hover:text-emerald-300"
-                  >
-                    {muted || volume === 0 ? (
-                      <VolumeX className="h-3.5 w-3.5 text-rose-400" />
-                    ) : (
-                      <Volume2 className="h-3.5 w-3.5 text-emerald-400" />
-                    )}
-                  </button>
-                  <input
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.01}
-                    aria-label="音量控制"
-                    value={muted ? 0 : volume}
-                    onChange={(e) => {
-                      const nextVol = clampVolume(Number(e.target.value));
-                      setVolume(nextVol);
-                      if (nextVol > 0 && muted) {
-                        setMuted(false);
-                      } else if (nextVol === 0) {
-                        setMuted(true);
-                      }
-                    }}
-                    className="h-1 w-16 cursor-pointer appearance-none rounded-lg bg-slate-700 accent-emerald-500 sm:w-20"
-                  />
-                  <span className="w-7 text-right font-mono text-[10px] text-slate-400">
-                    {muted ? 0 : Math.round(volume * 100)}%
-                  </span>
-                </div>
+            <div className="flex items-center gap-2.5">
+              <span className="w-10 shrink-0 text-right font-mono text-[11px] text-slate-400">
+                {formatTime(currentSliderValue)}
+              </span>
 
-                {onChangeQuality && (
-                  <label className="inline-flex items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-800/80 px-1.5 py-0.5 text-slate-300">
-                    <span className="text-slate-400">音质</span>
-                    <select
-                      aria-label="音质选择"
-                      value={audioQuality}
-                      onChange={(e) => onChangeQuality(e.target.value as AudioQuality)}
-                      className="bg-transparent text-slate-100 outline-none"
-                    >
-                      <option value="standard" className="bg-slate-900">
-                        标准
-                      </option>
-                      <option value="hq" className="bg-slate-900">
-                        高品质 HQ
-                      </option>
-                      <option value="sq" className="bg-slate-900">
-                        无损 SQ
-                      </option>
-                    </select>
-                  </label>
-                )}
-
-                {onChangeEffect && (
-                  <label className="inline-flex items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-800/80 px-1.5 py-0.5 text-slate-300">
-                    <Sliders className="h-3 w-3 text-emerald-400" />
-                    <select
-                      aria-label="音效预设"
-                      value={audioEffect}
-                      onChange={(e) => onChangeEffect(e.target.value as AudioEffectPreset)}
-                      className="bg-transparent text-slate-100 outline-none"
-                    >
-                      {Object.values(AUDIO_EFFECT_PRESETS).map((preset) => (
-                        <option key={preset.id} value={preset.id} className="bg-slate-900">
-                          {preset.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-
-                {onToggleLyrics && (
-                  <button
-                    type="button"
-                    onClick={onToggleLyrics}
-                    aria-pressed={lyricsEnabled}
-                    aria-label={lyricsEnabled ? '隐藏背景歌词' : '显示背景歌词'}
-                    title={lyricsEnabled ? '隐藏背景歌词' : '显示背景歌词'}
-                    className={`inline-flex items-center justify-center rounded-lg border px-2 py-0.5 font-semibold transition ${
-                      lyricsEnabled
-                        ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-                        : 'border-slate-700/80 bg-slate-800/80 text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    词
-                  </button>
-                )}
+              <div className="relative flex flex-1 items-center">
+                <input
+                  type="range"
+                  min={0}
+                  max={maxSliderValue}
+                  step={1}
+                  disabled={!currentItem || durationSec <= 0}
+                  value={Math.min(maxSliderValue, Math.max(0, currentSliderValue))}
+                  onChange={(e) => {
+                    setIsDragging(true);
+                    setDragSec(Number(e.target.value));
+                  }}
+                  onMouseUp={() => {
+                    if (isDragging) {
+                      setIsDragging(false);
+                      onSeek(dragSec);
+                    }
+                  }}
+                  onTouchEnd={() => {
+                    if (isDragging) {
+                      setIsDragging(false);
+                      onSeek(dragSec);
+                    }
+                  }}
+                  style={{
+                    background: `linear-gradient(to right, rgba(52, 211, 153, 0.85) ${progressPercent}%, rgba(148, 163, 184, 0.2) ${progressPercent}%)`,
+                  }}
+                  className="studio-range h-1 w-full rounded-full"
+                />
               </div>
+
+              <span className="w-10 shrink-0 font-mono text-[11px] text-slate-400">
+                {formatTime(durationSec)}
+              </span>
             </div>
           </div>
 
-          {/* Desktop sync badge */}
-          <div className="hidden shrink-0 items-center lg:flex">{renderSyncBadge()}</div>
+          {/* Right: Quality, EQ, Lyrics, Volume, Sync */}
+          <div className="flex flex-wrap items-center justify-between gap-2 lg:shrink-0 lg:justify-end">
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+              {onChangeQuality && (
+                <label className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-2 py-1 text-slate-300">
+                  <span className="text-slate-400">音质</span>
+                  <select
+                    aria-label="音质选择"
+                    value={audioQuality}
+                    onChange={(e) => onChangeQuality(e.target.value as AudioQuality)}
+                    className="bg-transparent text-slate-100 outline-none"
+                  >
+                    <option value="standard" className="bg-slate-900">
+                      标准
+                    </option>
+                    <option value="hq" className="bg-slate-900">
+                      高品质 HQ
+                    </option>
+                    <option value="sq" className="bg-slate-900">
+                      无损 SQ
+                    </option>
+                  </select>
+                </label>
+              )}
+
+              {onChangeEffect && (
+                <label className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-2 py-1 text-slate-300">
+                  <Sliders className="h-3 w-3 text-emerald-400" />
+                  <select
+                    aria-label="音效预设"
+                    value={audioEffect}
+                    onChange={(e) => onChangeEffect(e.target.value as AudioEffectPreset)}
+                    className="bg-transparent text-slate-100 outline-none"
+                  >
+                    {Object.values(AUDIO_EFFECT_PRESETS).map((preset) => (
+                      <option key={preset.id} value={preset.id} className="bg-slate-900">
+                        {preset.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+
+              {onToggleLyrics && (
+                <button
+                  type="button"
+                  onClick={onToggleLyrics}
+                  aria-pressed={lyricsEnabled}
+                  aria-label={lyricsEnabled ? '隐藏背景歌词' : '显示背景歌词'}
+                  title={lyricsEnabled ? '隐藏背景歌词' : '显示背景歌词'}
+                  className={`inline-flex items-center justify-center rounded-xl border px-2.5 py-1 font-semibold transition ${
+                    lyricsEnabled
+                      ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300'
+                      : 'border-white/10 bg-white/5 text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  词
+                </button>
+              )}
+            </div>
+
+            {/* Volume Control */}
+            <div className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-2.5 py-1 text-slate-300">
+              <button
+                type="button"
+                onClick={() => setMuted((prev) => !prev)}
+                aria-label={muted || volume === 0 ? '取消静音' : '静音'}
+                title={muted || volume === 0 ? '取消静音' : '静音'}
+                className="text-slate-300 transition hover:text-emerald-300"
+              >
+                {muted || volume === 0 ? (
+                  <VolumeX className="h-3.5 w-3.5 text-rose-400" />
+                ) : (
+                  <Volume2 className="h-3.5 w-3.5 text-emerald-400" />
+                )}
+              </button>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.01}
+                aria-label="音量控制"
+                value={muted ? 0 : volume}
+                onChange={(e) => {
+                  const nextVol = clampVolume(Number(e.target.value));
+                  setVolume(nextVol);
+                  if (nextVol > 0 && muted) {
+                    setMuted(false);
+                  } else if (nextVol === 0) {
+                    setMuted(true);
+                  }
+                }}
+                className="studio-range h-1 w-16 sm:w-20"
+              />
+              <span className="w-7 text-right font-mono text-[10px] text-slate-400">
+                {muted ? 0 : Math.round(volume * 100)}%
+              </span>
+            </div>
+
+            {/* Desktop sync badge */}
+            <div className="hidden shrink-0 items-center lg:flex">{renderSyncBadge()}</div>
+          </div>
         </div>
       </footer>
     </>

@@ -239,14 +239,14 @@ export const SearchAndPlaylistPanel: React.FC<SearchAndPlaylistPanelProps> = ({
   const renderSourceBadge = (source: Track['source']) => {
     if (source === 'netease') {
       return (
-        <span className="shrink-0 rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-medium text-rose-300">
+        <span className="shrink-0 rounded-md border border-rose-400/25 bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-medium text-rose-300">
           网易云
         </span>
       );
     }
     if (source === 'qq') {
       return (
-        <span className="shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
+        <span className="shrink-0 rounded-md border border-emerald-400/25 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
           QQ
         </span>
       );
@@ -257,16 +257,16 @@ export const SearchAndPlaylistPanel: React.FC<SearchAndPlaylistPanelProps> = ({
   const renderTrackRow = (track: Track) => (
     <li
       key={`${track.source}-${track.mid}`}
-      className="flex items-center gap-3 rounded-xl border border-slate-800/70 bg-slate-900/80 p-2.5 transition hover:border-slate-700 hover:bg-slate-800/70"
+      className="flex items-center gap-3 rounded-xl border border-white/10 bg-slate-950/45 p-2.5 transition hover:border-white/20 hover:bg-white/[0.06]"
     >
       {track.coverUrl ? (
         <img
           src={track.coverUrl}
           alt={track.title}
-          className="h-11 w-11 shrink-0 rounded-lg object-cover"
+          className="h-11 w-11 shrink-0 rounded-lg object-cover ring-1 ring-white/10"
         />
       ) : (
-        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-slate-800 text-slate-400">
+        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-slate-800/80 text-slate-400">
           <Music2 className="h-5 w-5" />
         </div>
       )}
@@ -282,7 +282,7 @@ export const SearchAndPlaylistPanel: React.FC<SearchAndPlaylistPanelProps> = ({
         </p>
       </div>
 
-      <span className="hidden font-mono text-xs text-slate-500 sm:inline">
+      <span className="hidden shrink-0 font-mono text-xs text-slate-500 sm:inline">
         {formatDuration(track.durationSec)}
       </span>
 
@@ -291,7 +291,7 @@ export const SearchAndPlaylistPanel: React.FC<SearchAndPlaylistPanelProps> = ({
           type="button"
           onClick={() => onEnqueue(track, false)}
           title="加入播放队列"
-          className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 px-2.5 py-1.5 text-xs font-medium text-emerald-300 transition hover:bg-emerald-500 hover:text-slate-950"
+          className="inline-flex items-center gap-1 rounded-xl bg-emerald-500/15 px-2.5 py-1.5 text-xs font-medium text-emerald-300 transition hover:bg-emerald-500 hover:text-slate-950"
         >
           <Plus className="h-3.5 w-3.5" />
           点歌
@@ -300,7 +300,7 @@ export const SearchAndPlaylistPanel: React.FC<SearchAndPlaylistPanelProps> = ({
           type="button"
           onClick={() => onEnqueue(track, true)}
           title="插播为下一首"
-          className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-2 py-1.5 text-xs font-medium text-slate-300 transition hover:bg-slate-700 hover:text-white"
+          className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:bg-white/15 hover:text-white"
         >
           <ListPlus className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">插播</span>
@@ -343,7 +343,7 @@ export const SearchAndPlaylistPanel: React.FC<SearchAndPlaylistPanelProps> = ({
     const isRose = accentClass === 'rose';
     if (!isAuthenticated) {
       return (
-        <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-700 bg-slate-950/40 px-4 py-12 text-center">
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-white/15 bg-slate-950/35 px-4 py-12 text-center">
           <Heart className={`mb-3 h-10 w-10 ${isRose ? 'text-rose-400/80' : 'text-emerald-400/80'}`} />
           <h3 className="text-sm font-semibold text-slate-100">{emptyTitle}</h3>
           <p className="mt-1 max-w-sm text-xs text-slate-400">{emptyDesc}</p>
@@ -352,8 +352,8 @@ export const SearchAndPlaylistPanel: React.FC<SearchAndPlaylistPanelProps> = ({
             onClick={onLoginClick}
             className={`mt-4 inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition ${
               isRose
-                ? 'bg-rose-500 text-white hover:bg-rose-400'
-                : 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+                ? 'bg-rose-500 text-white shadow-lg shadow-rose-500/25 hover:bg-rose-400'
+                : 'bg-emerald-500 text-slate-950 shadow-lg shadow-emerald-500/25 hover:bg-emerald-400'
             }`}
           >
             <LogIn className="h-4 w-4" />
@@ -365,12 +365,12 @@ export const SearchAndPlaylistPanel: React.FC<SearchAndPlaylistPanelProps> = ({
 
     if (selected) {
       return (
-        <div className="flex flex-col gap-3">
-          <div className="flex items-center justify-between">
+        <div className="flex min-h-0 flex-1 flex-col gap-3">
+          <div className="flex shrink-0 items-center justify-between gap-2">
             <button
               type="button"
               onClick={onBack}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-white/15"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               返回歌单列表
@@ -379,18 +379,18 @@ export const SearchAndPlaylistPanel: React.FC<SearchAndPlaylistPanelProps> = ({
           </div>
 
           {error && (
-            <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+            <div className="shrink-0 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
               {error}
             </div>
           )}
 
           {tracksLoading ? (
-            <div className="flex items-center justify-center py-12 text-slate-400">
+            <div className="flex min-h-0 flex-1 items-center justify-center py-12 text-slate-400">
               <Loader2 className={`mr-2 h-5 w-5 animate-spin ${isRose ? 'text-rose-400' : 'text-emerald-400'}`} />
               加载歌单曲目中...
             </div>
           ) : (
-            <ul className="flex max-h-[380px] flex-col gap-2 overflow-y-auto pr-1">
+            <ul className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-1">
               {tracks.map(renderTrackRow)}
             </ul>
           )}
@@ -399,9 +399,9 @@ export const SearchAndPlaylistPanel: React.FC<SearchAndPlaylistPanelProps> = ({
     }
 
     return (
-      <div className="flex flex-col gap-2">
+      <div className="flex min-h-0 flex-1 flex-col gap-2">
         {error && (
-          <div className="flex items-center justify-between rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+          <div className="flex shrink-0 items-center justify-between rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
             <span>{error}</span>
             <button type="button" onClick={onLoginClick} className="underline hover:text-white">
               重新登录
@@ -410,32 +410,32 @@ export const SearchAndPlaylistPanel: React.FC<SearchAndPlaylistPanelProps> = ({
         )}
 
         {itemsLoading ? (
-          <div className="flex items-center justify-center py-12 text-slate-400">
+          <div className="flex min-h-0 flex-1 items-center justify-center py-12 text-slate-400">
             <Loader2 className={`mr-2 h-5 w-5 animate-spin ${isRose ? 'text-rose-400' : 'text-emerald-400'}`} />
             正在获取收藏歌单...
           </div>
         ) : items.length === 0 ? (
-          <div className="py-10 text-center text-sm text-slate-500">暂无可用歌单</div>
+          <div className="flex min-h-0 flex-1 items-center justify-center py-10 text-center text-sm text-slate-500">暂无可用歌单</div>
         ) : (
-          <ul className="grid max-h-[420px] grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+          <ul className="grid min-h-0 flex-1 grid-cols-1 content-start gap-2.5 overflow-y-auto pr-1 sm:grid-cols-2">
             {items.map((pl) => (
               <li key={pl.id}>
                 <button
                   type="button"
                   onClick={() => onSelectItem(pl)}
-                  className={`flex w-full items-center gap-3 rounded-xl border border-slate-800/80 bg-slate-900/80 p-2.5 text-left transition hover:bg-slate-800/80 ${
-                    isRose ? 'hover:border-rose-500/40' : 'hover:border-emerald-500/40'
+                  className={`flex w-full items-center gap-3 rounded-xl border border-white/10 bg-slate-950/45 p-2.5 text-left transition hover:bg-white/[0.06] ${
+                    isRose ? 'hover:border-rose-400/40' : 'hover:border-emerald-400/40'
                   }`}
                 >
                   {pl.coverUrl ? (
                     <img
                       src={pl.coverUrl}
                       alt={pl.title}
-                      className="h-12 w-12 shrink-0 rounded-lg object-cover"
+                      className="h-12 w-12 shrink-0 rounded-lg object-cover ring-1 ring-white/10"
                     />
                   ) : (
                     <div
-                      className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-slate-800 ${
+                      className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-slate-800/80 ${
                         isRose ? 'text-rose-400' : 'text-emerald-400'
                       }`}
                     >
@@ -457,16 +457,16 @@ export const SearchAndPlaylistPanel: React.FC<SearchAndPlaylistPanelProps> = ({
   };
 
   return (
-    <section className="flex flex-col rounded-2xl border border-slate-800/80 bg-slate-900/60 p-4 shadow-sm">
+    <section className="flex h-full min-h-0 flex-col rounded-2xl border border-white/10 bg-slate-900/65 p-4 shadow-xl shadow-black/30 backdrop-blur-xl">
       {!hideTabHeader && (
-        <div className="mb-4 flex flex-wrap items-center gap-2 border-b border-slate-800 pb-3">
+        <div className="mb-4 flex shrink-0 flex-wrap items-center gap-2 border-b border-white/10 pb-3">
           <button
             type="button"
             onClick={() => setTab('search')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition ${
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-sm font-medium transition ${
               activeTab === 'search'
-                ? 'bg-emerald-500 text-slate-950'
-                : 'text-slate-300 hover:bg-slate-800'
+                ? 'bg-emerald-500 text-slate-950 shadow-sm shadow-emerald-500/30'
+                : 'text-slate-300 hover:bg-white/10'
             }`}
           >
             <Search className="h-4 w-4" />
@@ -475,10 +475,10 @@ export const SearchAndPlaylistPanel: React.FC<SearchAndPlaylistPanelProps> = ({
           <button
             type="button"
             onClick={() => setTab('playlists')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition ${
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-sm font-medium transition ${
               activeTab === 'playlists'
-                ? 'bg-emerald-500 text-slate-950'
-                : 'text-slate-300 hover:bg-slate-800'
+                ? 'bg-emerald-500 text-slate-950 shadow-sm shadow-emerald-500/30'
+                : 'text-slate-300 hover:bg-white/10'
             }`}
           >
             <Heart className="h-4 w-4" />
@@ -487,10 +487,10 @@ export const SearchAndPlaylistPanel: React.FC<SearchAndPlaylistPanelProps> = ({
           <button
             type="button"
             onClick={() => setTab('netease')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition ${
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-sm font-medium transition ${
               activeTab === 'netease'
-                ? 'bg-rose-500 text-white'
-                : 'text-slate-300 hover:bg-slate-800'
+                ? 'bg-rose-500 text-white shadow-sm shadow-rose-500/30'
+                : 'text-slate-300 hover:bg-white/10'
             }`}
           >
             <Disc className="h-4 w-4" />
@@ -500,8 +500,8 @@ export const SearchAndPlaylistPanel: React.FC<SearchAndPlaylistPanelProps> = ({
       )}
 
       {activeTab === 'search' ? (
-        <div className="flex flex-col gap-3">
-          <form onSubmit={handleSearch} className="flex gap-2">
+        <div className="flex min-h-0 flex-1 flex-col gap-3">
+          <form onSubmit={handleSearch} className="flex shrink-0 gap-2">
             <div className="relative flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
@@ -509,7 +509,7 @@ export const SearchAndPlaylistPanel: React.FC<SearchAndPlaylistPanelProps> = ({
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="输入歌名、歌手搜索 QQ 音乐..."
-                className="w-full rounded-xl border border-slate-700/80 bg-slate-950/70 py-2 pl-9 pr-3 text-sm text-slate-100 placeholder-slate-500 outline-none transition focus:border-emerald-500"
+                className="w-full rounded-xl border border-white/10 bg-slate-950/70 py-2 pl-9 pr-3 text-sm text-slate-100 placeholder-slate-500 outline-none transition focus:border-emerald-400/60"
               />
             </div>
             <button
@@ -522,22 +522,22 @@ export const SearchAndPlaylistPanel: React.FC<SearchAndPlaylistPanelProps> = ({
           </form>
 
           {searchError && (
-            <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+            <div className="shrink-0 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
               {searchError}
             </div>
           )}
 
           {searchLoading ? (
-            <div className="flex items-center justify-center py-12 text-slate-400">
+            <div className="flex min-h-0 flex-1 items-center justify-center py-12 text-slate-400">
               <Loader2 className="mr-2 h-5 w-5 animate-spin text-emerald-400" />
               正在搜索曲库...
             </div>
           ) : searchResults.length > 0 ? (
-            <ul className="flex max-h-[420px] flex-col gap-2 overflow-y-auto pr-1">
+            <ul className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-1">
               {searchResults.map(renderTrackRow)}
             </ul>
           ) : (
-            <div className="flex flex-col items-center justify-center py-12 text-center text-slate-500">
+            <div className="flex min-h-0 flex-1 flex-col items-center justify-center py-12 text-center text-slate-500">
               <Disc className="mb-2 h-8 w-8 opacity-40" />
               <p className="text-sm">
                 {hasSearched ? '未找到匹配的歌曲，换个关键词试试' : '输入关键词即可搜索点歌'}
@@ -546,7 +546,7 @@ export const SearchAndPlaylistPanel: React.FC<SearchAndPlaylistPanelProps> = ({
           )}
         </div>
       ) : activeTab === 'playlists' ? (
-        <div className="flex flex-col gap-3">
+        <div className="flex min-h-0 flex-1 flex-col gap-3">
           {renderPlaylistView({
             isAuthenticated: Boolean(sessionToken && authStatus?.authenticated),
             emptyTitle: '登录后即可一键点播你的 QQ 收藏歌单',
@@ -568,7 +568,7 @@ export const SearchAndPlaylistPanel: React.FC<SearchAndPlaylistPanelProps> = ({
           })}
         </div>
       ) : (
-        <div className="flex flex-col gap-3">
+        <div className="flex min-h-0 flex-1 flex-col gap-3">
           {renderPlaylistView({
             isAuthenticated: Boolean(neteaseSessionToken && neteaseAuthStatus?.authenticated),
             emptyTitle: '登录后即可一键点播你的网易云歌单',

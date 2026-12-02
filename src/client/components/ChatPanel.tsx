@@ -41,12 +41,12 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   };
 
   return (
-    <section className="flex flex-col rounded-2xl border border-slate-800/80 bg-slate-900/60 p-4 shadow-sm">
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <MessageSquare className="h-4 w-4 text-emerald-400" />
-          <h2 className="text-sm font-semibold text-slate-100">房间聊天 & 弹幕</h2>
-          <span className="rounded-full bg-slate-800 px-2 py-0.5 text-xs text-slate-400">
+    <section className="flex h-full min-h-0 flex-col rounded-2xl border border-white/10 bg-slate-900/65 p-4 shadow-xl shadow-black/30 backdrop-blur-xl">
+      <div className="mb-2.5 flex shrink-0 items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <MessageSquare className="h-4 w-4 shrink-0 text-emerald-400" />
+          <h2 className="truncate text-sm font-semibold text-slate-100">房间聊天 & 弹幕</h2>
+          <span className="shrink-0 rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-xs text-slate-400">
             {messages.length}
           </span>
         </div>
@@ -55,10 +55,10 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           type="button"
           onClick={onToggleDanmaku}
           aria-pressed={danmakuEnabled}
-          className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+          className={`inline-flex shrink-0 items-center gap-1 rounded-xl px-2.5 py-1 text-xs font-medium transition ${
             danmakuEnabled
-              ? 'border border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
-              : 'border border-slate-700 bg-slate-800 text-slate-400 hover:text-slate-200'
+              ? 'border border-emerald-400/35 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
+              : 'border border-white/10 bg-white/5 text-slate-400 hover:text-slate-200'
           }`}
         >
           <Sparkles className="h-3.5 w-3.5" />
@@ -66,7 +66,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
         </button>
       </div>
 
-      <div className="mb-3 flex h-44 flex-col gap-2 overflow-y-auto rounded-xl border border-slate-800/70 bg-slate-950/60 p-3">
+      <div className="mb-2.5 flex min-h-[160px] flex-1 flex-col gap-2 overflow-y-auto rounded-xl border border-white/10 bg-slate-950/55 p-3 lg:min-h-0">
         {messages.length === 0 ? (
           <div className="flex flex-1 flex-col items-center justify-center text-center text-xs text-slate-500">
             <p>还没有人说话，发一条弹幕打个招呼吧~</p>
@@ -94,14 +94,14 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
         <div ref={listEndRef} />
       </div>
 
-      <form onSubmit={handleSubmit} className="flex items-center gap-2">
+      <form onSubmit={handleSubmit} className="flex shrink-0 items-center gap-2">
         <input
           type="text"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           maxLength={200}
           placeholder="发送聊天消息或飘屏弹幕..."
-          className="min-w-0 flex-1 rounded-xl border border-slate-800 bg-slate-950/80 px-3 py-2 text-xs text-slate-100 placeholder-slate-500 outline-none transition focus:border-emerald-500/60"
+          className="min-w-0 flex-1 rounded-xl border border-white/10 bg-slate-950/75 px-3 py-2 text-xs text-slate-100 placeholder-slate-500 outline-none transition focus:border-emerald-400/60"
         />
         <button
           type="submit"

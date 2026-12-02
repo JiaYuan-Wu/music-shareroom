@@ -110,22 +110,22 @@ export const LyricsBackground: React.FC<LyricsBackgroundProps> = ({
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none fixed inset-x-0 bottom-28 z-0 flex flex-col items-center justify-end gap-1 px-4 pb-2 text-center select-none lg:bottom-20"
+      className="pointer-events-none fixed inset-x-0 bottom-28 z-0 flex flex-col items-center justify-end gap-1.5 px-4 pb-2 text-center select-none lg:bottom-24"
     >
       {prevLine && (
-        <p className="max-w-3xl truncate text-xs text-slate-300/25 transition-all duration-300 sm:text-sm">
+        <p className="max-w-3xl truncate text-xs text-white/25 transition-all duration-500 sm:text-sm">
           {prevLine.text}
         </p>
       )}
       {activeLine && (
-        <p className="max-w-4xl truncate bg-gradient-to-r from-emerald-300/40 via-teal-100/55 to-emerald-300/40 bg-clip-text text-lg font-bold tracking-wide text-transparent transition-all duration-300 sm:text-2xl lg:text-3xl">
+        <p className="max-w-4xl truncate text-base font-semibold tracking-wide text-emerald-200/45 drop-shadow-[0_2px_12px_rgba(16,185,129,0.2)] transition-all duration-500 sm:text-xl lg:text-2xl">
           {activeLine.text}
         </p>
       )}
       {nextLines.map((line, idx) => (
         <p
           key={`${line.timeSec}-${idx}`}
-          className="max-w-3xl truncate text-xs text-slate-300/20 transition-all duration-300 sm:text-sm"
+          className="max-w-3xl truncate text-xs text-white/20 transition-all duration-500 sm:text-sm"
         >
           {line.text}
         </p>

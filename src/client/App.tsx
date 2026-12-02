@@ -532,29 +532,53 @@ export default function App() {
 
   const searchTabForMobile: SearchPlaylistTab =
     mobileTab === 'playlists' || mobileTab === 'netease' ? mobileTab : 'search';
+  const currentCoverUrl = playback.currentItem?.track.coverUrl;
 
   return (
-    <div className="min-h-screen bg-slate-950 pb-36 text-slate-100 lg:pb-24">
+    <div className="relative flex min-h-dvh flex-col overflow-x-hidden bg-[#060a13] text-slate-100 lg:h-dvh lg:overflow-hidden">
+      {/* Ambient Background Aura Layer */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
+      >
+        {currentCoverUrl ? (
+          <>
+            <img
+              src={currentCoverUrl}
+              alt=""
+              className="h-full w-full scale-125 object-cover opacity-25 blur-3xl saturate-150 transition-all duration-1000"
+            />
+            <div className="absolute inset-0 bg-gradient-to-b from-[#060a13]/75 via-[#060a13]/85 to-[#060a13]/95" />
+          </>
+        ) : (
+          <>
+            <div className="absolute -left-24 -top-24 h-96 w-96 rounded-full bg-emerald-500/15 blur-3xl" />
+            <div className="absolute right-[-6rem] top-1/4 h-[26rem] w-[26rem] rounded-full bg-cyan-500/12 blur-3xl" />
+            <div className="absolute -bottom-24 left-1/3 h-96 w-96 rounded-full bg-violet-500/14 blur-3xl" />
+          </>
+        )}
+      </div>
+
       {/* Top Header */}
-      <header className="sticky top-0 z-20 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20">
+      <header className="relative z-20 shrink-0 border-b border-white/10 bg-[#060a13]/75 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2.5 px-3 py-2.5 sm:px-6 sm:py-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-teal-500 text-slate-950 shadow-lg shadow-emerald-500/25">
               <Headphones className="h-5 w-5" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-base font-bold tracking-tight text-slate-100 sm:text-lg">
                   共享听歌房
                 </h1>
-                <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-xs text-emerald-300">
+                <span className="rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-xs text-emerald-300">
                   #{roomId}
                 </span>
                 <button
                   type="button"
                   onClick={handleCopyInviteLink}
                   title="复制房间链接"
-                  className="inline-flex items-center gap-1 rounded-lg bg-slate-800/90 px-2 py-0.5 text-xs text-slate-300 transition hover:bg-slate-700"
+                  className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-xs text-slate-300 transition hover:bg-white/15"
                 >
                   {copiedLink ? (
                     <>
@@ -570,7 +594,11 @@ export default function App() {
                 </button>
               </div>
               <div className="mt-0.5 flex items-center gap-2 text-xs text-slate-400">
-                <span className="inline-flex items-center gap-1">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="relative flex h-2 w-2">
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                    <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" />
+                  </span>
                   <Users className="h-3.5 w-3.5 text-emerald-400" />
                   在线 {members.length} 人
                 </span>
@@ -583,8 +611,8 @@ export default function App() {
             </div>
           </div>
 
-          {/* Right controls: Nickname + QQ Auth */}
-          <div className="flex items-center gap-2">
+          {/* Right controls: Nickname + QQ Auth + Netease Auth */}
+          <div className="flex flex-wrap items-center gap-2">
             {editingNickname ? (
               <form onSubmit={handleSaveNickname} className="flex items-center gap-1">
                 <input
@@ -593,11 +621,11 @@ export default function App() {
                   onChange={(e) => setNicknameDraft(e.target.value)}
                   maxLength={20}
                   autoFocus
-                  className="w-28 rounded-lg border border-emerald-500/60 bg-slate-900 px-2 py-1 text-xs text-slate-100 outline-none"
+                  className="w-28 rounded-xl border border-emerald-400/60 bg-slate-900/90 px-2.5 py-1 text-xs text-slate-100 outline-none"
                 />
                 <button
                   type="submit"
-                  className="rounded-lg bg-emerald-500 px-2 py-1 text-xs font-semibold text-slate-950"
+                  className="rounded-xl bg-emerald-500 px-2.5 py-1 text-xs font-semibold text-slate-950"
                 >
                   保存
                 </button>
@@ -607,7 +635,7 @@ export default function App() {
                     setEditingNickname(false);
                     setNicknameDraft(nickname);
                   }}
-                  className="rounded-lg bg-slate-800 p-1 text-slate-400 hover:text-slate-200"
+                  className="rounded-xl border border-white/10 bg-white/5 p-1 text-slate-400 hover:text-slate-200"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -620,7 +648,7 @@ export default function App() {
                   setEditingNickname(true);
                 }}
                 title="修改临时昵称"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-slate-700 hover:bg-slate-800"
+                className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-white/20 hover:bg-white/10"
               >
                 <Edit3 className="h-3.5 w-3.5 text-slate-400" />
                 <span className="max-w-[90px] truncate">{nickname}</span>
@@ -630,10 +658,10 @@ export default function App() {
             <button
               type="button"
               onClick={() => setIsAuthModalOpen(true)}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
                 authStatus?.authenticated
-                  ? 'border border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
-                  : 'bg-slate-800 text-slate-100 hover:bg-slate-700'
+                  ? 'border border-emerald-400/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
+                  : 'border border-white/10 bg-white/5 text-slate-100 hover:bg-white/15'
               }`}
             >
               <LogIn className="h-3.5 w-3.5" />
@@ -646,10 +674,10 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setIsNeteaseAuthModalOpen(true)}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
                   neteaseAuth?.authenticated
-                    ? 'border border-rose-500/40 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25'
-                    : 'bg-slate-800 text-slate-100 hover:bg-slate-700'
+                    ? 'border border-rose-400/40 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25'
+                    : 'border border-white/10 bg-white/5 text-slate-100 hover:bg-white/15'
                 }`}
               >
                 <Disc className="h-3.5 w-3.5" />
@@ -663,7 +691,7 @@ export default function App() {
                   onClick={handleNeteaseLogout}
                   title="退出网易云登录"
                   aria-label="退出网易云登录"
-                  className="inline-flex items-center justify-center rounded-xl border border-slate-800 bg-slate-900 p-1.5 text-slate-400 transition hover:border-rose-500/40 hover:bg-rose-500/15 hover:text-rose-300"
+                  className="inline-flex items-center justify-center rounded-full border border-white/10 bg-white/5 p-1.5 text-slate-400 transition hover:border-rose-400/40 hover:bg-rose-500/15 hover:text-rose-300"
                 >
                   <LogOut className="h-3.5 w-3.5" />
                 </button>
@@ -675,8 +703,8 @@ export default function App() {
 
       {/* Error Toast */}
       {lastError && (
-        <div className="mx-auto mt-3 max-w-6xl px-4 sm:px-6">
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-rose-500/40 bg-rose-500/15 px-4 py-2.5 text-xs text-rose-200">
+        <div className="relative z-20 mx-auto mt-2.5 w-full max-w-7xl shrink-0 px-3 sm:px-6">
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-rose-500/40 bg-rose-500/15 px-4 py-2.5 text-xs text-rose-200 backdrop-blur-xl">
             <div className="flex items-center gap-2">
               <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
               <span>
@@ -686,7 +714,7 @@ export default function App() {
             <button
               type="button"
               onClick={clearError}
-              className="rounded p-1 text-rose-300 hover:bg-rose-500/20"
+              className="rounded-lg p-1 text-rose-300 hover:bg-rose-500/20"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -694,100 +722,77 @@ export default function App() {
         </div>
       )}
 
-      {/* Mobile Tab Switcher */}
-      <div className="mx-auto mt-3 max-w-6xl px-4 lg:hidden">
-        <div className="grid grid-cols-5 gap-1 rounded-xl border border-slate-800 bg-slate-900/90 p-1">
-          <button
-            type="button"
-            onClick={() => setMobileTab('queue')}
-            className={`flex items-center justify-center gap-1 rounded-lg py-2 text-xs font-semibold transition ${
-              mobileTab === 'queue'
-                ? 'bg-emerald-500 text-slate-950'
-                : 'text-slate-300 hover:bg-slate-800'
-            }`}
-          >
-            <ListMusic className="h-3.5 w-3.5" />
-            队列 ({queue.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setMobileTab('chat')}
-            className={`flex items-center justify-center gap-1 rounded-lg py-2 text-xs font-semibold transition ${
-              mobileTab === 'chat'
-                ? 'bg-emerald-500 text-slate-950'
-                : 'text-slate-300 hover:bg-slate-800'
-            }`}
-          >
-            <MessageSquare className="h-3.5 w-3.5" />
-            聊天
-          </button>
-          <button
-            type="button"
-            onClick={() => setMobileTab('search')}
-            className={`flex items-center justify-center gap-1 rounded-lg py-2 text-xs font-semibold transition ${
-              mobileTab === 'search'
-                ? 'bg-emerald-500 text-slate-950'
-                : 'text-slate-300 hover:bg-slate-800'
-            }`}
-          >
-            <Search className="h-3.5 w-3.5" />
-            点歌
-          </button>
-          <button
-            type="button"
-            onClick={() => setMobileTab('playlists')}
-            className={`flex items-center justify-center gap-1 rounded-lg py-2 text-xs font-semibold transition ${
-              mobileTab === 'playlists'
-                ? 'bg-emerald-500 text-slate-950'
-                : 'text-slate-300 hover:bg-slate-800'
-            }`}
-          >
-            <Heart className="h-3.5 w-3.5" />
-            QQ歌单
-          </button>
-          <button
-            type="button"
-            onClick={() => setMobileTab('netease')}
-            className={`flex items-center justify-center gap-1 rounded-lg py-2 text-xs font-semibold transition ${
-              mobileTab === 'netease'
-                ? 'bg-rose-500 text-white'
-                : 'text-slate-300 hover:bg-slate-800'
-            }`}
-          >
-            <Disc className="h-3.5 w-3.5" />
-            网易云
-          </button>
-        </div>
-      </div>
-
       {/* Main Content: Desktop 2-Column / Mobile Tabbed */}
-      <main className="mx-auto mt-4 max-w-6xl px-4 sm:px-6">
-        {/* Desktop layout */}
-        <div className="hidden lg:grid lg:grid-cols-12 lg:gap-6">
-          <div className="flex flex-col gap-4 lg:col-span-5">
-            <QueuePanel
-              queue={queue}
-              recommendQueue={recommendQueue}
-              history={history}
-              currentItem={playback.currentItem}
-              autoRecommend={autoRecommend}
-              onRemove={removeQueueItem}
-              onNext={next}
-              onRequeueHistory={requeueHistory}
-              onAddToPlaylist={handleRequestAddToPlaylist}
-              onPlayRecommendItem={playRecommendItem}
-              onRemoveRecommendItem={removeRecommendItem}
-              onRefreshRecommend={refreshRecommend}
-            />
-            <ChatPanel
-              messages={chatMessages}
-              currentNickname={nickname}
-              danmakuEnabled={danmakuEnabled}
-              onToggleDanmaku={handleToggleDanmaku}
-              onSendChat={sendChat}
-            />
+      <main className="relative z-10 mx-auto flex min-h-0 w-full max-w-7xl flex-1 flex-col px-3 py-3 sm:px-6 lg:py-4">
+        {/* Mobile Tab Switcher */}
+        <div className="mb-3 shrink-0 lg:hidden">
+          <div className="grid grid-cols-5 gap-1 rounded-2xl border border-white/10 bg-slate-900/75 p-1 backdrop-blur-xl">
+            <button
+              type="button"
+              onClick={() => setMobileTab('queue')}
+              className={`flex items-center justify-center gap-1 rounded-xl py-2 text-xs font-semibold transition ${
+                mobileTab === 'queue'
+                  ? 'bg-emerald-500 text-slate-950 shadow-sm shadow-emerald-500/30'
+                  : 'text-slate-300 hover:bg-white/10'
+              }`}
+            >
+              <ListMusic className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">队列 ({queue.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileTab('chat')}
+              className={`flex items-center justify-center gap-1 rounded-xl py-2 text-xs font-semibold transition ${
+                mobileTab === 'chat'
+                  ? 'bg-emerald-500 text-slate-950 shadow-sm shadow-emerald-500/30'
+                  : 'text-slate-300 hover:bg-white/10'
+              }`}
+            >
+              <MessageSquare className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">聊天</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileTab('search')}
+              className={`flex items-center justify-center gap-1 rounded-xl py-2 text-xs font-semibold transition ${
+                mobileTab === 'search'
+                  ? 'bg-emerald-500 text-slate-950 shadow-sm shadow-emerald-500/30'
+                  : 'text-slate-300 hover:bg-white/10'
+              }`}
+            >
+              <Search className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">点歌</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileTab('playlists')}
+              className={`flex items-center justify-center gap-1 rounded-xl py-2 text-xs font-semibold transition ${
+                mobileTab === 'playlists'
+                  ? 'bg-emerald-500 text-slate-950 shadow-sm shadow-emerald-500/30'
+                  : 'text-slate-300 hover:bg-white/10'
+              }`}
+            >
+              <Heart className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">QQ歌单</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileTab('netease')}
+              className={`flex items-center justify-center gap-1 rounded-xl py-2 text-xs font-semibold transition ${
+                mobileTab === 'netease'
+                  ? 'bg-rose-500 text-white shadow-sm shadow-rose-500/30'
+                  : 'text-slate-300 hover:bg-white/10'
+              }`}
+            >
+              <Disc className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">网易云</span>
+            </button>
           </div>
-          <div className="lg:col-span-7">
+        </div>
+
+        {/* Desktop layout: Left 7 cols Search & Playlists | Right 5 cols Queue + Chat */}
+        <div className="hidden min-h-0 flex-1 lg:grid lg:grid-cols-12 lg:gap-5">
+          <div className="flex min-h-0 flex-col lg:col-span-7">
             <SearchAndPlaylistPanel
               sessionToken={sessionToken}
               authStatus={authStatus}
@@ -798,10 +803,37 @@ export default function App() {
               onOpenNeteaseAuthModal={() => setIsNeteaseAuthModalOpen(true)}
             />
           </div>
+          <div className="flex min-h-0 flex-col gap-4 lg:col-span-5">
+            <div className="flex min-h-0 flex-1 flex-col">
+              <QueuePanel
+                queue={queue}
+                recommendQueue={recommendQueue}
+                history={history}
+                currentItem={playback.currentItem}
+                autoRecommend={autoRecommend}
+                onRemove={removeQueueItem}
+                onNext={next}
+                onRequeueHistory={requeueHistory}
+                onAddToPlaylist={handleRequestAddToPlaylist}
+                onPlayRecommendItem={playRecommendItem}
+                onRemoveRecommendItem={removeRecommendItem}
+                onRefreshRecommend={refreshRecommend}
+              />
+            </div>
+            <div className="h-60 shrink-0">
+              <ChatPanel
+                messages={chatMessages}
+                currentNickname={nickname}
+                danmakuEnabled={danmakuEnabled}
+                onToggleDanmaku={handleToggleDanmaku}
+                onSendChat={sendChat}
+              />
+            </div>
+          </div>
         </div>
 
         {/* Mobile layout */}
-        <div className="lg:hidden">
+        <div className="flex min-h-0 flex-1 flex-col pb-4 lg:hidden">
           {mobileTab === 'queue' ? (
             <QueuePanel
               queue={queue}
