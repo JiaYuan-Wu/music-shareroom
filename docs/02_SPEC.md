@@ -167,3 +167,8 @@ export type ErrorCode =
   - WS 新增 `SEND_CHAT`、`SET_PLAY_MODE`、`SET_AUTO_RECOMMEND`、`REQUEUE_HISTORY` 及服务端 `CHAT_MESSAGE`；
   - 新增 `GET /api/qq/recommend`（QQ 音乐推荐/猜你喜欢曲目，支持未登录降级）；`/api/qq/stream/:mid` 与 `/api/netease/stream/:id` 支持 `?quality=standard|hq|sq`（不支持时自动降级）；
   - 双平台 `SessionStore` 支持本地 `.data/` 文件持久化（测试环境默认关闭或隔离）；前端 `localStorage` 持久化昵称、`sessionToken`、音质与 Web Audio 音效预设。
+- `2026-12-02`：四期扩展（用户确认 `1A 2A 20首自动补齐`）：
+  - `QueueItem` 新增 `isRecommended?: boolean`；`RoomSnapshot` 新增 `recommendQueue: QueueItem[]`（目标维持 20 首，消耗后自动补齐）；
+  - `WsClientMessage` 新增 `PLAY_RECOMMEND_ITEM`、`REMOVE_RECOMMEND_ITEM`、`REFRESH_RECOMMEND`；
+  - `NEXT` / `TRACK_ENDED` 严格优先消费 `queue`，仅当 `queue` 为空且 `autoRecommend` 开启时从 `recommendQueue` 取歌并触发补齐；
+  - 前端 `PlayerBar` 新增音量控制拖拽条与静音开关（`localStorage` 持久化）。
