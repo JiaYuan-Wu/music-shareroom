@@ -2,6 +2,12 @@
 
 > 按时间倒序记录。每次有效开发、排障或 `collect` 归档收尾时追加一条，确保任何新打开的 Agent 都能快速回溯脉络。
 
+## 2026-12-02 13:31 | Agent: Sub-Agent (T27) | 归档 修复播放错误发生在 WebSocket 连接前导致自动跳歌失效
+- **改动摘要**：交付文件 `src/client/hooks/useRoomSync.ts, tests/clientSync.test.ts`；对外接口：useRoomSync.trackEnded(queueId) queues a TRACK_ENDED message until the current room WebSocket is open, then sends it once.
+- **交接与坑点备注**：TRACK_ENDED previously reused the generic sendMessage path that silently dropped messages while WebSocket was not OPEN. Progress can still advance from the room server clock while local audio is paused; verify the local audio element and stream request when diagnosing silence.
+- **验证结果**：门禁 3 白名单与门禁 4 erify_cmd 实测通过，已 Squash 合并至 `main`。
+- **遗留 / 下一步**：orchestrate.ps1 collect T27
+
 ## 2026-12-02 12:50 | 主会话 | 定位网页无声并启动 T27 修复
 - **改动摘要**：实机打开本地网页，确认房间当前曲目《We》的 `/api/qq/stream/...` 请求返回 404，浏览器音频元素处于暂停/加载失败；服务器时钟仍驱动进度显示。
 - **交接与坑点备注**：`PlayerBar` 在音源错误时调用 `trackEnded`，但 `useRoomSync.sendMessage` 仅在 WebSocket 已打开时发送，连接建立前会静默丢弃自动跳歌消息。已创建 T27，要求连接后只补发一次，并隔离房间切换时的旧消息。

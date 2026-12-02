@@ -2,8 +2,12 @@ import { describe, expect, it } from 'vitest';
 import type { AudioEffectPreset, PlaybackState, QueueItem, Track } from '../src/shared/types';
 import {
   computeTargetPositionSec,
+  flushPendingTrackEndedMessage,
   parseRoomIdFromPath,
+  sendOrQueueTrackEndedMessage,
   shouldSeekCorrection,
+  type PendingTrackEndedMessage,
+  type TrackEndedSocket,
 } from '../src/client/hooks/useRoomSync';
 import { AUDIO_EFFECT_PRESETS } from '../src/client/hooks/useAudioEffects';
 import { buildStreamUrl, clampVolume } from '../src/client/components/PlayerBar';
@@ -114,6 +118,71 @@ describe('clientSync clock & seek helpers', () => {
     expect(parseRoomIdFromPath('/')).toBe('main');
     expect(parseRoomIdFromPath('/room/jazz-lounge')).toBe('jazz-lounge');
     expect(parseRoomIdFromPath('/room/%E5%A4%9C%E6%9B%B2/')).toBe('夜曲');
+  });
+});
+
+describe('clientSync deferred TRACK_ENDED delivery', () => {
+  it('queues while connecting and flushes once when the socket opens', () => {
+    const sent: string[] = [];
+    const socket: TrackEndedSocket = {
+      readyState: 0,
+      send: (data) => sent.push(data),
+    };
+    const pending: { current: PendingTrackEndedMessage | null } = { current: null };
+
+    sendOrQueueTrackEndedMessage(socket, 'main', 'queue-1', pending);
+    expect(sent).toEqual([]);
+    expect(pending.current).toEqual({ roomId: 'main', queueId: 'queue-1' });
+
+    socket.readyState = 1;
+    expect(flushPendingTrackEndedMessage(socket, 'main', pending)).toBe(true);
+    expect(sent).toEqual([
+      JSON.stringify({ type: 'TRACK_ENDED', payload: { queueId: 'queue-1' } }),
+    ]);
+    expect(pending.current).toBeNull();
+    expect(flushPendingTrackEndedMessage(socket, 'main', pending)).toBe(false);
+    expect(sent).toHaveLength(1);
+  });
+
+  it('keeps pending messages across reconnects and drops a message for a previous room', () => {
+    const sent: string[] = [];
+    const socket: TrackEndedSocket = {
+      readyState: 0,
+      send: (data) => sent.push(data),
+    };
+    const pending: { current: PendingTrackEndedMessage | null } = {
+      current: { roomId: 'main', queueId: 'queue-1' },
+    };
+
+    expect(flushPendingTrackEndedMessage(socket, 'main', pending)).toBe(false);
+    expect(pending.current).toEqual({ roomId: 'main', queueId: 'queue-1' });
+    expect(flushPendingTrackEndedMessage(socket, 'other-room', pending)).toBe(false);
+    expect(pending.current).toBeNull();
+    expect(sent).toEqual([]);
+  });
+
+  it('sends immediately when connected and queues if sending races with a close', () => {
+    const sent: string[] = [];
+    const socket: TrackEndedSocket = {
+      readyState: 1,
+      send: (data) => sent.push(data),
+    };
+    const pending: { current: PendingTrackEndedMessage | null } = { current: null };
+
+    sendOrQueueTrackEndedMessage(socket, 'main', 'queue-1', pending);
+    expect(sent).toEqual([
+      JSON.stringify({ type: 'TRACK_ENDED', payload: { queueId: 'queue-1' } }),
+    ]);
+    expect(pending.current).toBeNull();
+
+    const closingSocket: TrackEndedSocket = {
+      readyState: 1,
+      send: () => {
+        throw new Error('socket closed during send');
+      },
+    };
+    sendOrQueueTrackEndedMessage(closingSocket, 'main', 'queue-2', pending);
+    expect(pending.current).toEqual({ roomId: 'main', queueId: 'queue-2' });
   });
 });
 

@@ -28,6 +28,72 @@ const DEFAULT_IDLE_PLAYBACK: PlaybackState = {
   updatedAt: 0,
 };
 
+export interface PendingTrackEndedMessage {
+  roomId: string;
+  queueId: string;
+}
+
+export interface TrackEndedSocket {
+  readyState: number;
+  send(data: string): void;
+}
+
+interface PendingTrackEndedMessageRef {
+  current: PendingTrackEndedMessage | null;
+}
+
+const WEBSOCKET_OPEN = 1;
+
+export function flushPendingTrackEndedMessage(
+  socket: TrackEndedSocket | null,
+  roomId: string,
+  pendingRef: PendingTrackEndedMessageRef,
+): boolean {
+  const pending = pendingRef.current;
+  if (!pending) return false;
+  if (pending.roomId !== roomId) {
+    pendingRef.current = null;
+    return false;
+  }
+  if (!socket || socket.readyState !== WEBSOCKET_OPEN) return false;
+
+  try {
+    socket.send(JSON.stringify({ type: 'TRACK_ENDED', payload: { queueId: pending.queueId } }));
+    pendingRef.current = null;
+    return true;
+  } catch {
+    // Keep it queued; a later WebSocket connection can retry it.
+    return false;
+  }
+}
+
+export function sendOrQueueTrackEndedMessage(
+  socket: TrackEndedSocket | null,
+  roomId: string,
+  queueId: string,
+  pendingRef: PendingTrackEndedMessageRef,
+): void {
+  const pending = pendingRef.current;
+  if (pending?.roomId === roomId && pending.queueId === queueId) {
+    if (socket?.readyState === WEBSOCKET_OPEN) {
+      flushPendingTrackEndedMessage(socket, roomId, pendingRef);
+    }
+    return;
+  }
+
+  if (socket?.readyState === WEBSOCKET_OPEN) {
+    flushPendingTrackEndedMessage(socket, roomId, pendingRef);
+    try {
+      socket.send(JSON.stringify({ type: 'TRACK_ENDED', payload: { queueId } }));
+      return;
+    } catch {
+      // Keep the event for the next connection if the socket closed mid-send.
+    }
+  }
+
+  pendingRef.current = { roomId, queueId };
+}
+
 /**
  * Parses roomId from browser pathname (`/` -> `main`, `/room/<id>` -> `<id>`).
  */
@@ -162,6 +228,8 @@ export function useRoomSync({ roomId, nickname }: UseRoomSyncOptions): UseRoomSy
   }, [nickname]);
 
   const wsRef = useRef<WebSocket | null>(null);
+  const wsRoomIdRef = useRef<string | null>(null);
+  const pendingTrackEndedRef = useRef<PendingTrackEndedMessage | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
   const pingTimerRef = useRef<number | null>(null);
   const reconnectAttemptRef = useRef<number>(0);
@@ -205,11 +273,13 @@ export function useRoomSync({ roomId, nickname }: UseRoomSyncOptions): UseRoomSy
 
       const ws = new WebSocket(url);
       wsRef.current = ws;
+      wsRoomIdRef.current = roomId;
 
       ws.onopen = () => {
         if (unmountedRef.current || wsRef.current !== ws) return;
         reconnectAttemptRef.current = 0;
         setConnectionStatus('connected');
+        flushPendingTrackEndedMessage(ws, roomId, pendingTrackEndedRef);
 
         const sendPing = () => {
           if (ws.readyState === WebSocket.OPEN) {
@@ -312,6 +382,7 @@ export function useRoomSync({ roomId, nickname }: UseRoomSyncOptions): UseRoomSy
       if (wsRef.current) {
         const closing = wsRef.current;
         wsRef.current = null;
+        wsRoomIdRef.current = null;
         closing.close();
       }
       setConnectionStatus('disconnected');
@@ -361,9 +432,10 @@ export function useRoomSync({ roomId, nickname }: UseRoomSyncOptions): UseRoomSy
 
   const trackEnded = useCallback(
     (queueId: string) => {
-      sendMessage({ type: 'TRACK_ENDED', payload: { queueId } });
+      const socket = wsRoomIdRef.current === roomId ? wsRef.current : null;
+      sendOrQueueTrackEndedMessage(socket, roomId, queueId, pendingTrackEndedRef);
     },
-    [sendMessage],
+    [roomId],
   );
 
   const removeQueueItem = useCallback(

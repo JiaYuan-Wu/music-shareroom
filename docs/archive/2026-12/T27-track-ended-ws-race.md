@@ -2,7 +2,7 @@
 task_id: T27
 title: 修复播放错误发生在 WebSocket 连接前导致自动跳歌失效
 wave: 1
-status: READY
+status: ARCHIVED
 branch: fix/T27-track-ended-ws-race
 ---
 
@@ -42,14 +42,17 @@ branch: fix/T27-track-ended-ws-race
 <!-- HANDOVER-START -->
 ```json
 {
-  "status": "PENDING",
-  "mve_passed": false,
-  "delivered_files": [],
-  "public_interface": "",
-  "mve_evidence": "",
+  "status": "READY_FOR_MERGE",
+  "mve_passed": true,
+  "delivered_files": [
+    "src/client/hooks/useRoomSync.ts",
+    "tests/clientSync.test.ts"
+  ],
+  "public_interface": "useRoomSync.trackEnded(queueId) queues a TRACK_ENDED message until the current room WebSocket is open, then sends it once.",
+  "mve_evidence": "Build, 82/82 Vitest tests, and tsc --noEmit passed. T27 browser smoke on isolated /room/t27-regression observed mock_unavailable return 404, then advanced to mock_001 with a 206 stream and continued playback. Live /room/main also skipped the unavailable We (404) and played 銀色飛行船 (206; audio readyState=4, paused=false, volume=1, muted=false, time advanced). Unit tests cover queue-before-open, one-time flush, reconnect retention, room-switch discard, and send race.",
   "blockers": "",
-  "next_action": "",
-  "context_notes": ""
+  "next_action": "orchestrate.ps1 collect T27",
+  "context_notes": "TRACK_ENDED previously reused the generic sendMessage path that silently dropped messages while WebSocket was not OPEN. Progress can still advance from the room server clock while local audio is paused; verify the local audio element and stream request when diagnosing silence."
 }
 ```
 <!-- HANDOVER-END -->

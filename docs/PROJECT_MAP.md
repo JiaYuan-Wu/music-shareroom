@@ -45,6 +45,7 @@
 | 2026-12-02 | `T24` | `src/client/hooks/useAudioEffects.ts, src/client/components/PlayerBar.tsx` | useAudioEffects, PlayerBar (with quality fallback & AudioContext auto-resume) |
 | 2026-12-02 | `T25` | `src/client/components/PlayerBar.tsx` | PlayerBar (with NotSupportedError auto-fallback to standard quality) |
 | 2026-12-02 | `T26` | `src/client/components/PlayerBar.tsx` | PlayerBar (auto-skip unplayable 404 tracks with banner notice) |
+| 2026-12-02 | `T27` | `src/client/hooks/useRoomSync.ts, tests/clientSync.test.ts` | useRoomSync.trackEnded(queueId) queues a TRACK_ENDED message until the current room WebSocket is open, then sends it once. |
 <!-- MAP-TABLE-END -->
 
 ## 三、关键约定
