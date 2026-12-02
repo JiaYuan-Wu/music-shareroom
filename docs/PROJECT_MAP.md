@@ -41,6 +41,7 @@
 | 2026-12-02 | `T20` | `index.html, src/client/index.css, src/client/App.tsx, src/client/components/PlayerBar.tsx, src/client/components/QueuePanel.tsx, src/client/components/SearchAndPlaylistPanel.tsx, src/client/components/ChatPanel.tsx, src/client/components/LyricsBackground.tsx` | 保留 buildStreamUrl、clampVolume、parseLrc、findActiveLyricIndex 原有导出签名不变；重构 App.tsx、PlayerBar.tsx、QueuePanel.tsx、SearchAndPlaylistPanel.tsx、ChatPanel.tsx、LyricsBackground.tsx、index.css、index.html 的零重叠响应式排版与黑胶毛玻璃视觉。 |
 | 2026-12-02 | `T21` | `src/client/App.tsx, src/client/components/LyricsBackground.tsx` | LyricsBackground (文档流独立半透明歌词带，保留 parseLrc 与 findActiveLyricIndex 签名) |
 | 2026-12-02 | `T22` | `src/server/roomManager.ts, tests/roomManager.test.ts` | RoomManager(options?: { historyPersistPath?: string \| null; statePersistPath?: string \| null }) |
+| 2026-12-02 | `T23` | `src/shared/types.ts, src/server/roomManager.ts, src/server/wsHub.ts, src/client/hooks/useRoomSync.ts, src/client/components/SearchAndPlaylistPanel.tsx, src/client/App.tsx, tests/roomManager.test.ts` | RoomManager.enqueueBatch, WsClientMessage.ENQUEUE_BATCH, useRoomSync.enqueueBatch, SearchAndPlaylistPanelProps.onEnqueueBatch |
 <!-- MAP-TABLE-END -->
 
 ## 三、关键约定

@@ -2,7 +2,7 @@
 task_id: T23
 title: 歌单批量顺序/随机播放（支持追加与替换当前队列）
 wave: 1
-status: READY
+status: ARCHIVED
 branch: feat/T23-playlist-batch-play
 ---
 
@@ -48,14 +48,22 @@ branch: feat/T23-playlist-batch-play
 <!-- HANDOVER-START -->
 ```json
 {
-  "status": "PENDING",
-  "mve_passed": false,
-  "delivered_files": [],
-  "public_interface": "",
-  "mve_evidence": "",
+  "status": "READY_FOR_MERGE",
+  "mve_passed": true,
+  "delivered_files": [
+    "src/shared/types.ts",
+    "src/server/roomManager.ts",
+    "src/server/wsHub.ts",
+    "src/client/hooks/useRoomSync.ts",
+    "src/client/components/SearchAndPlaylistPanel.tsx",
+    "src/client/App.tsx",
+    "tests/roomManager.test.ts"
+  ],
+  "public_interface": "RoomManager.enqueueBatch, WsClientMessage.ENQUEUE_BATCH, useRoomSync.enqueueBatch, SearchAndPlaylistPanelProps.onEnqueueBatch",
+  "mve_evidence": "npm.cmd run build:client (vite build 1586 modules), npx.cmd vitest run (5 files, 79 tests passed), npx.cmd tsc --noEmit (exit 0)",
   "blockers": "",
-  "next_action": "",
-  "context_notes": ""
+  "next_action": "主会话运行 orchestrate.ps1 collect T23 合并并归档",
+  "context_notes": "在 RoomManager.enqueueBatch 中实现了 Fisher-Yates 随机打乱、replaceQueue 替换队列并归档当前曲目到 history，以及 wsHub 批量校验广播和前端歌单顶部顺序/随机/替换队列控制栏。"
 }
 ```
 <!-- HANDOVER-END -->

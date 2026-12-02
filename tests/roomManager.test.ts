@@ -679,4 +679,118 @@ describe('T01 Core Room Sync Engine', () => {
       }
     });
   });
+
+  describe('T23 Playlist Batch Play (enqueueBatch & ENQUEUE_BATCH)', () => {
+    const sampleTrackC: Track = {
+      mid: '003ghi',
+      id: 103,
+      title: '七里香',
+      artist: '周杰伦',
+      album: '七里香',
+      durationSec: 299,
+      source: 'mock',
+    };
+
+    const sampleTrackD: Track = {
+      mid: '004jkl',
+      id: 104,
+      title: '夜曲',
+      artist: '周杰伦',
+      album: '十一月的萧邦',
+      durationSec: 226,
+      source: 'netease',
+    };
+
+    it('TC-01: supports sequential append, shuffle preserving all tracks, and replaceQueue clearing old queue & logging history', () => {
+      let currentTime = 3_000_000;
+      const manager = new RoomManager({ now: () => currentTime });
+
+      // 1. Idle room: first track starts playing immediately, rest go to queue in order
+      const snap1 = manager.enqueueBatch('main', [sampleTrackA, sampleTrackB, sampleTrackC], 'Alice');
+      expect(snap1.playback.status).toBe('playing');
+      expect(snap1.playback.currentItem?.track.mid).toBe('001abc');
+      expect(snap1.playback.positionSec).toBe(0);
+      expect(snap1.queue.map((q) => q.track.mid)).toEqual(['002def', '003ghi']);
+
+      // 2. Playing room with replaceQueue: false -> appends to queue in order
+      currentTime += 5_000;
+      const snap2 = manager.enqueueBatch('main', [sampleTrackD], 'Bob');
+      expect(snap2.playback.currentItem?.track.mid).toBe('001abc');
+      expect(snap2.queue.map((q) => q.track.mid)).toEqual(['002def', '003ghi', '004jkl']);
+
+      // 3. shuffle: true preserves all tracks without mutating input array
+      const inputTracks = [sampleTrackA, sampleTrackB, sampleTrackC, sampleTrackD];
+      const inputCopy = [...inputTracks];
+      const snap3 = manager.enqueueBatch('shuffle-room', inputTracks, 'Charlie', { shuffle: true });
+      expect(inputTracks).toEqual(inputCopy);
+      const allMids = [
+        snap3.playback.currentItem?.track.mid,
+        ...snap3.queue.map((q) => q.track.mid),
+      ].sort();
+      expect(allMids).toEqual(['001abc', '002def', '003ghi', '004jkl']);
+
+      // 4. replaceQueue: true clears old queue, pushes previous currentItem to history, plays first of new batch
+      const snap4 = manager.enqueueBatch('main', [sampleTrackD, sampleTrackC], 'Dana', {
+        replaceQueue: true,
+      });
+      expect(snap4.playback.status).toBe('playing');
+      expect(snap4.playback.currentItem?.track.mid).toBe('004jkl');
+      expect(snap4.playback.positionSec).toBe(0);
+      expect(snap4.queue.map((q) => q.track.mid)).toEqual(['003ghi']);
+      expect(snap4.history.map((h) => h.track.mid)).toEqual(['001abc']);
+    });
+
+    it('TC-02: safely handles empty tracks array and returns ERR_INVALID_PAYLOAD for invalid WS ENQUEUE_BATCH', async () => {
+      const manager = new RoomManager();
+      manager.enqueue('main', sampleTrackA, 'Alice');
+      const before = manager.getSnapshot('main');
+      const afterEmpty = manager.enqueueBatch('main', [], 'Bob', { replaceQueue: true });
+      expect(afterEmpty.playback.currentItem?.track.mid).toBe(before.playback.currentItem?.track.mid);
+      expect(afterEmpty.queue).toEqual(before.queue);
+
+      // WS integration test
+      const { app, roomManager } = createApp();
+      const server = http.createServer(app);
+      attachWsHub(server, roomManager);
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+      serversToClose.push(server);
+      const addr = server.address();
+      if (!addr || typeof addr === 'string') {
+        throw new Error('Unexpected server address');
+      }
+
+      const ws = new WebSocket(`ws://127.0.0.1:${addr.port}/ws?roomId=batch-ws&nickname=Tester`);
+      socketsToClose.push(ws);
+      const q = createWsQueue(ws);
+      await new Promise<void>((resolve) => ws.once('open', () => resolve()));
+      await q.waitForType('ROOM_SNAPSHOT');
+
+      // Non-array tracks
+      ws.send(JSON.stringify({ type: 'ENQUEUE_BATCH', payload: { tracks: 'invalid' } }));
+      const err1 = await q.waitForType('ERROR');
+      expect(err1.payload.code).toBe('ERR_INVALID_PAYLOAD');
+
+      // Invalid track element inside array
+      ws.send(
+        JSON.stringify({
+          type: 'ENQUEUE_BATCH',
+          payload: { tracks: [{ mid: '', title: 'Bad' }] },
+        })
+      );
+      const err2 = await q.waitForType('ERROR');
+      expect(err2.payload.code).toBe('ERR_INVALID_PAYLOAD');
+
+      // Valid ENQUEUE_BATCH broadcasts ROOM_SNAPSHOT
+      ws.send(
+        JSON.stringify({
+          type: 'ENQUEUE_BATCH',
+          payload: { tracks: [sampleTrackA, sampleTrackB], shuffle: false, replaceQueue: false },
+        })
+      );
+      const snapMsg = await q.waitForType('ROOM_SNAPSHOT');
+      expect(snapMsg.payload.playback.status).toBe('playing');
+      expect(snapMsg.payload.playback.currentItem?.track.mid).toBe('001abc');
+      expect(snapMsg.payload.queue.map((item) => item.track.mid)).toEqual(['002def']);
+    });
+  });
 });

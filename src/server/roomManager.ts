@@ -403,6 +403,70 @@ export class RoomManager {
     };
   }
 
+  enqueueBatch(
+    roomId: string | undefined,
+    tracks: Track[],
+    addedBy: string,
+    options?: { shuffle?: boolean; replaceQueue?: boolean }
+  ): RoomSnapshot {
+    if (tracks.length === 0) {
+      return this.getSnapshot(roomId);
+    }
+
+    const room = this.ensureRoom(roomId);
+    const nowMs = this.now();
+    const safeAddedBy = addedBy.trim() || 'Guest';
+
+    const orderedTracks = [...tracks];
+    if (options?.shuffle) {
+      for (let i = orderedTracks.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const temp = orderedTracks[i]!;
+        orderedTracks[i] = orderedTracks[j]!;
+        orderedTracks[j] = temp;
+      }
+    }
+
+    const items: QueueItem[] = orderedTracks.map((track) => ({
+      queueId: randomUUID(),
+      track,
+      addedBy: safeAddedBy,
+      addedAt: nowMs,
+    }));
+
+    if (options?.replaceQueue) {
+      room.queue = [];
+      if (room.playback.currentItem) {
+        this.pushHistory(room, room.playback.currentItem);
+      }
+      const [firstItem, ...restItems] = items;
+      room.playback = {
+        status: 'playing',
+        currentItem: firstItem!,
+        playUrl: this.resolvePlayUrl(firstItem!.track),
+        positionSec: 0,
+        updatedAt: nowMs,
+      };
+      room.queue.push(...restItems);
+    } else if (room.playback.status === 'idle' || !room.playback.currentItem) {
+      const [firstItem, ...restItems] = items;
+      room.playback = {
+        status: 'playing',
+        currentItem: firstItem!,
+        playUrl: this.resolvePlayUrl(firstItem!.track),
+        positionSec: 0,
+        updatedAt: nowMs,
+      };
+      room.queue.push(...restItems);
+    } else {
+      room.queue.push(...items);
+    }
+
+    this.persistStates();
+
+    return this.buildSnapshot(room, nowMs);
+  }
+
   play(roomId?: string): { playback: PlaybackState; serverTime: number } {
     const room = this.ensureRoom(roomId);
     const nowMs = this.now();

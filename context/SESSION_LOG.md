@@ -2,6 +2,12 @@
 
 > 按时间倒序记录。每次有效开发、排障或 `collect` 归档收尾时追加一条，确保任何新打开的 Agent 都能快速回溯脉络。
 
+## 2026-12-02 11:24 | Agent: Sub-Agent (T23) | 归档 歌单批量顺序/随机播放（支持追加与替换当前队列）
+- **改动摘要**：交付文件 `src/shared/types.ts, src/server/roomManager.ts, src/server/wsHub.ts, src/client/hooks/useRoomSync.ts, src/client/components/SearchAndPlaylistPanel.tsx, src/client/App.tsx, tests/roomManager.test.ts`；对外接口：RoomManager.enqueueBatch, WsClientMessage.ENQUEUE_BATCH, useRoomSync.enqueueBatch, SearchAndPlaylistPanelProps.onEnqueueBatch
+- **交接与坑点备注**：在 RoomManager.enqueueBatch 中实现了 Fisher-Yates 随机打乱、replaceQueue 替换队列并归档当前曲目到 history，以及 wsHub 批量校验广播和前端歌单顶部顺序/随机/替换队列控制栏。
+- **验证结果**：门禁 3 白名单与门禁 4 erify_cmd 实测通过，已 Squash 合并至 `main`。
+- **遗留 / 下一步**：主会话运行 orchestrate.ps1 collect T23 合并并归档
+
 ## 2026-12-02 11:18 | Agent: Sub-Agent (T22) | 归档 服务端待播队列与当前曲目持久化（防重启丢失）
 - **改动摘要**：交付文件 `src/server/roomManager.ts, tests/roomManager.test.ts`；对外接口：RoomManager(options?: { historyPersistPath?: string | null; statePersistPath?: string | null })
 - **交接与坑点备注**：RoomManager 新增 statePersistPath 持久化 queue/currentItem/playUrl/positionSec/playMode/autoRecommend（默认 .data/room_state.json，NODE_ENV=test 时默认 null），恢复非空 currentItem 时将 status 置为 paused 等待用户继续。

@@ -147,6 +147,32 @@ export function attachWsHub(server: HttpServer, roomManager: RoomManager): WebSo
           break;
         }
 
+        case 'ENQUEUE_BATCH': {
+          const payload = msg.payload as
+            | { tracks?: unknown; shuffle?: unknown; replaceQueue?: unknown }
+            | undefined;
+          if (
+            !payload ||
+            !Array.isArray(payload.tracks) ||
+            !payload.tracks.every((t) => isValidTrack(t))
+          ) {
+            sendJson(ws, {
+              type: 'ERROR',
+              payload: {
+                code: 'ERR_INVALID_PAYLOAD',
+                message: 'ENQUEUE_BATCH requires a valid tracks array',
+              },
+            });
+            return;
+          }
+          const nextSnap = roomManager.enqueueBatch(roomId, payload.tracks, client.nickname, {
+            shuffle: Boolean(payload.shuffle),
+            replaceQueue: Boolean(payload.replaceQueue),
+          });
+          broadcast(roomId, { type: 'ROOM_SNAPSHOT', payload: nextSnap });
+          break;
+        }
+
         case 'PLAY': {
           const syncPayload = roomManager.play(roomId);
           broadcast(roomId, { type: 'PLAYBACK_SYNC', payload: syncPayload });

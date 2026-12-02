@@ -106,6 +106,7 @@ export type WsServerMessage =
 export type WsClientMessage =
   | { type: 'PING'; payload: { clientTime: number } }
   | { type: 'ENQUEUE'; payload: { track: Track; playNext?: boolean } }
+  | { type: 'ENQUEUE_BATCH'; payload: { tracks: Track[]; shuffle?: boolean; replaceQueue?: boolean } }
   | { type: 'PLAY' }
   | { type: 'PAUSE' }
   | { type: 'SEEK'; payload: { positionSec: number } }

@@ -188,6 +188,7 @@ export default function App() {
     lastError,
     clearError,
     enqueue,
+    enqueueBatch,
     play,
     pause,
     seek,
@@ -799,6 +800,7 @@ export default function App() {
               neteaseSessionToken={neteaseSessionToken}
               neteaseAuthStatus={neteaseAuth}
               onEnqueue={enqueue}
+              onEnqueueBatch={enqueueBatch}
               onOpenAuthModal={() => setIsAuthModalOpen(true)}
               onOpenNeteaseAuthModal={() => setIsNeteaseAuthModalOpen(true)}
             />
@@ -866,6 +868,7 @@ export default function App() {
               activeTab={searchTabForMobile}
               onTabChange={(t) => setMobileTab(t)}
               onEnqueue={enqueue}
+              onEnqueueBatch={enqueueBatch}
               onOpenAuthModal={() => setIsAuthModalOpen(true)}
               onOpenNeteaseAuthModal={() => setIsNeteaseAuthModalOpen(true)}
               hideTabHeader

@@ -122,6 +122,7 @@ export interface UseRoomSyncResult {
   lastError: RoomError | null;
   clearError: () => void;
   enqueue: (track: Track, playNext?: boolean) => void;
+  enqueueBatch: (tracks: Track[], options?: { shuffle?: boolean; replaceQueue?: boolean }) => void;
   play: () => void;
   pause: () => void;
   seek: (positionSec: number) => void;
@@ -324,6 +325,21 @@ export function useRoomSync({ roomId, nickname }: UseRoomSyncOptions): UseRoomSy
     [sendMessage],
   );
 
+  const enqueueBatch = useCallback(
+    (tracks: Track[], options?: { shuffle?: boolean; replaceQueue?: boolean }) => {
+      if (tracks.length === 0) return;
+      sendMessage({
+        type: 'ENQUEUE_BATCH',
+        payload: {
+          tracks,
+          shuffle: options?.shuffle,
+          replaceQueue: options?.replaceQueue,
+        },
+      });
+    },
+    [sendMessage],
+  );
+
   const play = useCallback(() => {
     sendMessage({ type: 'PLAY' });
   }, [sendMessage]);
@@ -420,6 +436,7 @@ export function useRoomSync({ roomId, nickname }: UseRoomSyncOptions): UseRoomSy
     lastError,
     clearError,
     enqueue,
+    enqueueBatch,
     play,
     pause,
     seek,
