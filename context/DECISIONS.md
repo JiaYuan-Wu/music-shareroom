@@ -29,3 +29,8 @@
 ## D-06：`AGENTS.md` 规则瘦身、归档防篡改与 `fix/*` 通道统一
 - **结论**：`AGENTS.md` 精简保留核心红线/输出规范/角色流程（控制在 10 KB 内，远离 Antigravity `24,000` 字节单文件截断线），详细模板与调度表拆至 `docs/WORKFLOW_REF.md`；`collect` 归档任务卡始终取 `main` 冻结正文 + 沙盒 `HANDOVER` 回执；2 文件以内小 Bug 跳过 `01_INTENT`/`02_SPEC` 后仍走极简 `Txx` 任务卡与 `collect` 门禁。
 - **原因**：避免主规则触及 24 KB 截断线导致底部模板失效，修复 `merge --squash` 覆盖任务卡正文导致的归档污染，同时消除 `fix/*` 分支与 `pre-commit` 之间的合入矛盾。
+
+## D-07：公网发布走 WorkBuddy「发布应用」，前端产物需临时随源码上传
+- **结论**：公网部署使用 WorkBuddy 内置的 `workbuddy_sites_deploy`（`http-service`），不改业务代码；每次重新发布前必须执行「本地 `npm run build:client` → 复制 `dist/client/*` 到 `webassets/` → 部署完成即删除 `webassets/`」。
+- **原因**：发布工具上传源码时固定排除 `dist/`（构建产物），而服务端 `createApp` 只从 `process.cwd()/dist/client` 提供静态页面；若只传源码，沙箱内没有前端页面会直接 404。把产物放到非标准目录 `webassets/` 可绕过排除规则，同时用 `cp` 在启动前还原到 `dist/client`，避免在沙箱里跑 86 秒的 Vite 构建导致启动超时。
+- **约束**：`webassets/` 用完必须删除，避免 `collect` 门禁把未跟踪目录判定为副产物；沙箱 `.data/` 是上传快照，登录态不跨重建保留；公网实例与本地开发实例数据不互通。
