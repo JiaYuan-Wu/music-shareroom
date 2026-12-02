@@ -102,34 +102,31 @@ export const LyricsBackground: React.FC<LyricsBackgroundProps> = ({
   const activeIndex = findActiveLyricIndex(lines, currentSec);
   const prevLine = activeIndex > 0 ? lines[activeIndex - 1] : null;
   const activeLine = activeIndex >= 0 ? lines[activeIndex] : null;
-  const nextLines =
-    activeIndex >= 0
-      ? lines.slice(activeIndex + 1, activeIndex + 3)
-      : lines.slice(0, 2);
+  const nextLine =
+    activeIndex >= 0 ? (lines[activeIndex + 1] ?? null) : (lines[0] ?? null);
 
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none fixed inset-x-0 bottom-28 z-0 flex flex-col items-center justify-end gap-1.5 px-4 pb-2 text-center select-none lg:bottom-24"
+      className="relative z-10 mx-auto w-full max-w-7xl shrink-0 px-3 pb-2 sm:px-6"
     >
-      {prevLine && (
-        <p className="max-w-3xl truncate text-xs text-white/25 transition-all duration-500 sm:text-sm">
-          {prevLine.text}
-        </p>
-      )}
-      {activeLine && (
-        <p className="max-w-4xl truncate text-base font-semibold tracking-wide text-emerald-200/45 drop-shadow-[0_2px_12px_rgba(16,185,129,0.2)] transition-all duration-500 sm:text-xl lg:text-2xl">
-          {activeLine.text}
-        </p>
-      )}
-      {nextLines.map((line, idx) => (
-        <p
-          key={`${line.timeSec}-${idx}`}
-          className="max-w-3xl truncate text-xs text-white/20 transition-all duration-500 sm:text-sm"
-        >
-          {line.text}
-        </p>
-      ))}
+      <div className="pointer-events-none select-none flex flex-col items-center justify-center gap-0.5 rounded-xl border border-white/5 bg-slate-900/40 px-4 py-2 text-center backdrop-blur-md">
+        {prevLine && (
+          <p className="w-full truncate text-xs text-slate-400/70 transition-all duration-300">
+            {prevLine.text}
+          </p>
+        )}
+        {activeLine && (
+          <p className="w-full truncate text-sm font-semibold text-emerald-300/90 drop-shadow-[0_1px_8px_rgba(16,185,129,0.25)] transition-all duration-300 sm:text-base">
+            {activeLine.text}
+          </p>
+        )}
+        {nextLine && (
+          <p className="w-full truncate text-xs text-slate-400/60 transition-all duration-300">
+            {nextLine.text}
+          </p>
+        )}
+      </div>
     </div>
   );
 };

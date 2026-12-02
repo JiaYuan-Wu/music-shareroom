@@ -2,7 +2,7 @@
 task_id: T21
 title: 修复实时歌词在文档流中被卡片遮挡无处展示的问题
 wave: 1
-status: READY
+status: ARCHIVED
 branch: fix/T21-lyrics-strip
 ---
 
@@ -42,14 +42,17 @@ branch: fix/T21-lyrics-strip
 <!-- HANDOVER-START -->
 ```json
 {
-  "status": "PENDING",
-  "mve_passed": false,
-  "delivered_files": [],
-  "public_interface": "",
-  "mve_evidence": "",
+  "status": "READY_FOR_MERGE",
+  "mve_passed": true,
+  "delivered_files": [
+    "src/client/App.tsx",
+    "src/client/components/LyricsBackground.tsx"
+  ],
+  "public_interface": "LyricsBackground (文档流独立半透明歌词带，保留 parseLrc 与 findActiveLyricIndex 签名)",
+  "mve_evidence": "npm.cmd run build:client && npx.cmd vitest run && npx.cmd tsc --noEmit 全部通过：Vite 构建成功，5 个测试文件共 75 条用例 100% 通过，tsc --noEmit 零错误。",
   "blockers": "",
-  "next_action": "",
-  "context_notes": ""
+  "next_action": "主会话执行 collect T21 校验并合并至 main 分支",
+  "context_notes": "将 LyricsBackground 从 fixed inset-x-0 bottom-28 z-0 改为 relative z-10 shrink-0 文档流半透明微光条，置于 <main> 与 <PlayerBar /> 之间，避免被 z-10 毛玻璃卡片遮挡或与上下组件重叠。"
 }
 ```
 <!-- HANDOVER-END -->

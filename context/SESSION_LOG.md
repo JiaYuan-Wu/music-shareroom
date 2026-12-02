@@ -2,6 +2,12 @@
 
 > 按时间倒序记录。每次有效开发、排障或 `collect` 归档收尾时追加一条，确保任何新打开的 Agent 都能快速回溯脉络。
 
+## 2026-12-02 11:17 | Agent: Sub-Agent (T21) | 归档 修复实时歌词在文档流中被卡片遮挡无处展示的问题
+- **改动摘要**：交付文件 `src/client/App.tsx, src/client/components/LyricsBackground.tsx`；对外接口：LyricsBackground (文档流独立半透明歌词带，保留 parseLrc 与 findActiveLyricIndex 签名)
+- **交接与坑点备注**：将 LyricsBackground 从 fixed inset-x-0 bottom-28 z-0 改为 relative z-10 shrink-0 文档流半透明微光条，置于 <main> 与 <PlayerBar /> 之间，避免被 z-10 毛玻璃卡片遮挡或与上下组件重叠。
+- **验证结果**：门禁 3 白名单与门禁 4 erify_cmd 实测通过，已 Squash 合并至 `main`。
+- **遗留 / 下一步**：主会话执行 collect T21 校验并合并至 main 分支
+
 ## 2026-12-02 11:03 | Agent: Sub-Agent (T20) | 归档 页面布局与组件视觉高级感美化（零重叠响应式排版）
 - **改动摘要**：交付文件 `index.html, src/client/index.css, src/client/App.tsx, src/client/components/PlayerBar.tsx, src/client/components/QueuePanel.tsx, src/client/components/SearchAndPlaylistPanel.tsx, src/client/components/ChatPanel.tsx, src/client/components/LyricsBackground.tsx`；对外接口：保留 buildStreamUrl、clampVolume、parseLrc、findActiveLyricIndex 原有导出签名不变；重构 App.tsx、PlayerBar.tsx、QueuePanel.tsx、SearchAndPlaylistPanel.tsx、ChatPanel.tsx、LyricsBackground.tsx、index.css、index.html 的零重叠响应式排版与黑胶毛玻璃视觉。
 - **交接与坑点备注**：桌面端采用 h-dvh flex-col 配合 main flex-1 min-h-0 与非 fixed 文档流 footer，彻底消除播放栏对队列和聊天框的遮挡；右侧 QueuePanel(flex-1 min-h-0) 与 ChatPanel(h-60 shrink-0) 各自独立内部滚动。

@@ -874,7 +874,7 @@ export default function App() {
         </div>
       </main>
 
-      {/* Realtime Lyrics Background */}
+      {/* Realtime Lyrics Strip */}
       <LyricsBackground
         lines={lyricLines}
         currentSec={lyricTimeSec}
