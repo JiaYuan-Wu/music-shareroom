@@ -2,6 +2,12 @@
 
 > 按时间倒序记录。每次有效开发、排障或 `collect` 归档收尾时追加一条，确保任何新打开的 Agent 都能快速回溯脉络。
 
+## 2026-12-02 12:50 | 主会话 | 定位网页无声并启动 T27 修复
+- **改动摘要**：实机打开本地网页，确认房间当前曲目《We》的 `/api/qq/stream/...` 请求返回 404，浏览器音频元素处于暂停/加载失败；服务器时钟仍驱动进度显示。
+- **交接与坑点备注**：`PlayerBar` 在音源错误时调用 `trackEnded`，但 `useRoomSync.sendMessage` 仅在 WebSocket 已打开时发送，连接建立前会静默丢弃自动跳歌消息。已创建 T27，要求连接后只补发一次，并隔离房间切换时的旧消息。
+- **验证结果**：`npm.cmd run build:client`、`npx.cmd vitest run`（79/79）、`npx.cmd tsc --noEmit` 通过；浏览器实测发现 404 根因。
+- **遗留 / 下一步**：派发 T27 到隔离 Worktree，完成修复后重新启动服务并播放可用歌曲验收。
+
 ## 2026-12-02 12:27 | Agent: Sub-Agent (T26) | 归档 修复不可播歌曲 404 时静默卡死不自动跳过的问题
 - **改动摘要**：交付文件 `src/client/components/PlayerBar.tsx`；对外接口：PlayerBar (auto-skip unplayable 404 tracks with banner notice)
 - **交接与坑点备注**：标准音质仍触发 audio error（如 404 ERR_SONG_UNAVAILABLE 无版权/VIP 曲目）时，展示提示并按 queueId 防抖自动调用 onTrackEnded 跳过下一首。
