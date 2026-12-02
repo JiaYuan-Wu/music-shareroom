@@ -4,11 +4,11 @@
 
 - **最后更新**：2026-12-02
 - **当前分支**：`main`
-- **所处阶段**：`T24` 音频无声修复交付完成（`T01`~`T24` 全部门禁归档，已上线运行）
+- **所处阶段**：`T25` 音质降级修复交付完成（`T01`~`T25` 全部门禁归档，已上线运行）
 
 ## 1. 当前结论与已实现状态
-- 已完成 **Music Shareroom（QQ 音乐 + 网易云双平台共享听歌房）** 全套功能与稳定性修复（`T01`~`T24`）：
-  - **音频无声修复（`T24`）**：`useAudioEffects.ts` 默认原声不提前挂载 `AudioContext`，切音效后自动监听 `play`/`playing`/`pointerdown` 唤醒；`PlayerBar.tsx` 切换音质时在 `loadedmetadata`/`canplay` 后精准 Seek 续播，区分 `AbortError` 与拦截，高音质失败自动回落 `standard`。
+- 已完成 **Music Shareroom（QQ 音乐 + 网易云双平台共享听歌房）** 全套功能与稳定性修复（`T01`~`T25`）：
+  - **高音质 `NotSupportedError` 修复（`T25`）**：当 `HQ`/`SQ` 返回浏览器不支持解码的格式（如 `audio/x-ogg`）抛出 `NotSupportedError` 时，不再误判为 `autoplayBlocked`，自动回落 `'standard'` 音质继续出声；`handleUnlockAutoplay` 同步补充错误重载与降级兜底。
 - 全量回归：`npm.cmd run build:client`、`npx.cmd vitest run`（5 文件 79 用例）、`npx.cmd tsc --noEmit` 全部通过。
 
 ## 2. 当前存在的问题与待办
@@ -18,8 +18,8 @@
 - 暂无阻塞决策。
 
 ## 4. 下一步要做什么
-1. 用户刷新网页体验修复后的播放与切音质出声效果。
+1. 用户刷新网页体验修复后的播放与自动降级出声效果。
 
 ## 5. 当前进度总览
 - **研发框架与需求契约**：`100%`
-- **业务任务卡归档进度**：`24 / 24`（`100%`，`T01`~`T24` 全部归档）
+- **业务任务卡归档进度**：`25 / 25`（`100%`，`T01`~`T25` 全部归档）
